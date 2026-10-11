@@ -1,0 +1,29 @@
+{
+  "name": "orbital-command-center",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "dev": "node scripts/dev.mjs",
+    "test:browser": "node scripts/browser-check.mjs",
+    "test:forecast": "node scripts/test-forecast.mjs",
+    "test:orbital": "node scripts/test-orbital.mjs",
+    "test:bundle": "node scripts/test-bundle.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "0.468.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "@types/three": "0.180.0",
+    "esbuild": "0.25.11",
+    "playwright": "1.56.0",
+    "typescript": "5.9.3"
+  }
+}

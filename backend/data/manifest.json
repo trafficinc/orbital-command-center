@@ -1,0 +1,26 @@
+{
+  "checksums": {
+    "gps.json": "aad2a8af90592aa7ed63ac7994df07c6f53348bef51b76f9fe9fa47825067594",
+    "stations.json": "19091a67a2be6c4bb12147d8861525d0d3ba909c7c073cde39e1301a8c2c28a7",
+    "visual.json": "f4e11e04e04ed709d8b24f85f27e49b8890f3b3932aa34edfa9b6254c0eb39b8"
+  },
+  "counts": {
+    "gps-ops": 32,
+    "stations": 22,
+    "visual": 156
+  },
+  "downloaded_at": "2026-10-11T16:18:17.007685+00:00",
+  "downloads": {
+    "gps-ops": "2026-10-11T16:18:17.007685+00:00",
+    "stations": "2026-10-11T16:18:16.256509+00:00",
+    "visual": "2026-10-11T16:18:16.643578+00:00"
+  },
+  "groups": [
+    "stations",
+    "visual",
+    "gps-ops"
+  ],
+  "provider": "CelesTrak",
+  "revision": "5e5f8c8cd75f970d",
+  "updated_at": "2026-10-11T17:53:44.864973+00:00"
+}
