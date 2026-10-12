@@ -8,6 +8,7 @@ import type { MutableRefObject } from 'react';
 import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } from './types';
 import { exactAtClock, objectBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
+import { nightGroundParameters, NIGHT_GROUND_GLSL } from './night-ground';
 import { EARTH_RADIUS, earthVector as toVector, surfaceVector, markerStyle, worldUnitsPerPixel,
   earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, GLOBE_CITIES } from './globe-visuals';
 
@@ -70,15 +71,19 @@ export function Globe(props: Props) {
     const flatNormal = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
     flatNormal.needsUpdate = true;
     let normalMap: THREE.Texture | null = null, normalRequested = false;
+    const nightGroundDefaults = nightGroundParameters(latest.current.preferences.nightGroundClarity);
     const earthMaterial = new THREE.ShaderMaterial({
       uniforms: { dayMap: { value: day }, nightMap: { value: night },
         normalMap: { value: flatNormal }, relief: { value: 0 },
+        nightGroundAmbient: { value: nightGroundDefaults.ambient }, nightGroundGamma: { value: nightGroundDefaults.gamma },
+        nightGroundRelief: { value: nightGroundDefaults.relief },
         sunDirection: { value: new THREE.Vector3(1, 0.3, 1).normalize() }, lighting: { value: 1 } },
       vertexShader: `varying vec2 vUv; varying vec3 vNormal;
         void main(){ vUv=uv; vNormal=normalize(mat3(modelMatrix)*normal);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `uniform sampler2D dayMap; uniform sampler2D nightMap; uniform sampler2D normalMap; uniform float relief;
         uniform vec3 sunDirection; uniform float lighting; varying vec2 vUv; varying vec3 vNormal;
+        ${NIGHT_GROUND_GLSL}
         void main(){ vec3 day=texture2D(dayMap,vUv).rgb; vec3 night=texture2D(nightMap,vUv).rgb;
           vec3 normal=normalize(vNormal);
           vec3 tangent=abs(normal.y)>0.9999?vec3(1.0,0.0,0.0):normalize(vec3(normal.z,0.0,-normal.x));
@@ -88,7 +93,8 @@ export function Globe(props: Props) {
           float facing=dot(normal,sunDirection);
           float shade=max(dot(terrain,sunDirection),0.0);
           float light=smoothstep(-0.12,0.2,facing);
-          vec3 darkness=day*0.085+night*1.8;
+          vec3 ground=nightGround(day,normal,terrain,tangent,north,facing);
+          vec3 darkness=ground+night*1.8;
           vec3 surface=mix(darkness,day*(0.55+0.45*shade),light);
           gl_FragColor=vec4(mix(day,surface,lighting),1.0);
           #include <colorspace_fragment>
@@ -279,6 +285,11 @@ export function Globe(props: Props) {
       }
       grid.visible = current.preferences.grid;
       earthMaterial.uniforms.lighting.value = current.preferences.lighting ? 1 : 0;
+      const nightGround = nightGroundParameters(current.preferences.nightGroundClarity);
+      earthMaterial.uniforms.nightGroundAmbient.value = nightGround.ambient;
+      earthMaterial.uniforms.nightGroundGamma.value = nightGround.gamma;
+      earthMaterial.uniforms.nightGroundRelief.value = nightGround.relief;
+      container.dataset.nightGroundClarity = String(nightGround.clarity);
       const reliefEnabled = (current.preferences.relief ?? true) && current.preferences.quality !== 'low';
       if (!reliefEnabled && normalMap) {
         earthMaterial.uniforms.normalMap.value = flatNormal;

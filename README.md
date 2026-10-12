@@ -27,12 +27,13 @@ Requires Node.js 22+ and Python 3.12+.
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.lock.txt
-npm install
+npm ci
 npm run dev
 ```
 
 Open **http://127.0.0.1:8000**. Interactive API docs are at `/docs`.
-The lock file records the verified core dependency set. `backend/requirements.txt`
+Use `npm ci` for reproducible frontend installation from `package-lock.json`.
+The Python lock file records the verified core dependency set. `backend/requirements.txt`
 contains broader compatibility ranges for deliberate dependency upgrades.
 `npm run dev` builds the frontend and starts FastAPI with backend reloading.
 After frontend edits, run `npm run build` and refresh the browser.
@@ -48,6 +49,8 @@ different Python executable. On Windows, set it to `.venv/Scripts/python.exe`.
 - Observer city presets, coordinates, globe picking, and browser geolocation.
 - Geometric and potentially visible pass forecasts with elevation/darkness thresholds, sky paths, pass-time navigation, and calendar export.
 - Persistent display settings and watchlist; data sources, age, and offline status are visible.
+- Progressive 4K/8K ground imagery, terrain shading, optional geographic/coverage
+  overlays, night ground clarity, and recoverable React display errors.
 
 ## Data and offline operation
 
@@ -262,6 +265,17 @@ criteria. `brightness_evaluated` and `weather_evaluated` remain false.
 ## Verification
 
 ```sh
+npm run check:release
+```
+
+This builds, checks types, runs all non-browser tests, checks Python dependencies,
+and verifies keyless offline startup against a fresh temporary cache. It does not
+verify browser rendering or release publication. See [release readiness](docs/release-readiness.md)
+and [CHANGELOG.md](CHANGELOG.md) for this release candidate's status and limits.
+
+Individual commands are also available:
+
+```sh
 npm run typecheck
 npm run build
 npm run test:forecast
@@ -270,6 +284,11 @@ npm run test:bundle
 npm run test:sources
 npm run test:catalog
 npm run test:timezone
+npm run test:startup
+npm run test:earth
+npm run test:visuals
+npm run test:recovery
+npm run test:night-ground
 .venv/bin/python -m pytest backend/tests -q
 ```
 
@@ -280,6 +299,8 @@ exports, and display settings:
 ```sh
 npx playwright install chromium
 npm run test:browser
+npm run test:browser:earth
+npm run test:browser:recovery
 ```
 
 On macOS, the browser check uses installed Google Chrome when available.

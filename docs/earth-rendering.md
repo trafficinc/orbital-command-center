@@ -50,6 +50,26 @@ displace the mesh or model terrain obstruction. Its visible effect requires
 day/night lighting. Night lighting keeps subdued surface context and more defined
 city lights, with a gradual terminator rather than changing the orbital model.
 
+Night ground clarity is a 0-100% slider in Display settings with a 50% default and
+a reset icon. It persists in `orbital-preferences`; older preferences without the
+field also use 50%. Invalid values fall back to default; finite values are clamped.
+The control is disabled when day/night lighting is off.
+
+Night ground uses the same progressively loaded 2K/4K/8K daytime surface texture,
+not the city-light map. A linear-space tonal curve lifts dark surface patterns
+without spatial blur or an added gray veil; black texels remain black. A subtle
+normal-map inspection light gives terrain contrast on the night side, independent
+of solar illumination. Terrain shading must be enabled for this contribution and
+is omitted in Low quality; ground tonal adjustment still works in all qualities.
+There are no additional textures, downloads, or geometry changes.
+
+The ground enhancement applies fully below a surface-normal solar dot product of
+-0.45, blends smoothly out by -0.15, and is absent throughout the existing
+terminator transition (-0.12 to 0.2). Daytime shading and the city-light multiplier
+of 1.8 are unchanged. Even 0% is a stylized dark view, not calibrated radiance;
+higher values are an inspection aid. None of these settings changes satellite
+sunlight, observer darkness, forecasts, or the calculated solar direction.
+
 The geographic layer loads bundled public-domain Natural Earth 1:110m borders
 and coastlines only when enabled. It is contextual, not authoritative surveying
 or territorial data. Twelve curated city locations provide sparse labels only
@@ -103,3 +123,8 @@ texture width. Browser checks still require a working local Chromium installatio
 `npm run test:visuals` checks marker bounds, sphere occlusion, footprint tangency,
 horizon geometry, past/future continuity, arrow direction, buffer reuse, and the
 actual bundled geographic datasets, including dateline and polar cases.
+`npm run test:night-ground` checks defaults, safe parameter bounds, tonal behavior,
+independent city lights, twilight invariants, and slider rendering. Its numerical
+checks are shader references, not GPU validation. The Earth browser suite uses
+mocked solar directions only in QA to compare identical night/day views, surface
+pixel contrast, saved settings, and reset/disabled controls on desktop and mobile.

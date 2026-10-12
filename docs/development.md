@@ -18,7 +18,8 @@ artifacts/      generated test bundles and screenshots, ignored
 
 Use [Quick start](../README.md#quick-start). Core Python's recorded dependency set
 is in `backend/requirements.lock.txt`; broader ranges in `requirements.txt` support
-intentional upgrades. Node dependencies are declared in `package.json`; the Temporal
+intentional upgrades. Node dependencies are declared in `package.json` and locked
+with integrity hashes in `package-lock.json`; install with `npm ci`. The Temporal
 polyfill is pinned, with a JSBI transitive override for the verified version.
 `npm run dev` builds once and watches Python files. Rebuild frontend edits; restart
 for registry/environment changes. Do not commit generated builds or caches.
@@ -31,6 +32,11 @@ maps modules and calculation contracts.
 ## Verification
 
 Run from the repository root:
+
+`npm run check:release` runs the full non-browser sequence below, a Python
+dependency consistency check, and `smoke:offline`. `PYTHON_BIN` can select an
+isolated interpreter. It does not replace the browser or publication checklist
+in [release readiness](release-readiness.md).
 
 ```sh
 npm run typecheck
@@ -45,6 +51,7 @@ npm run test:startup
 npm run test:earth
 npm run test:visuals
 npm run test:recovery
+npm run test:night-ground
 .venv/bin/python -m pytest backend/tests -q
 ```
 
@@ -65,6 +72,7 @@ npm run test:recovery
 | `test:earth` | Texture tiers, filtering, single-flight loading, GPU limits, failure and disposal |
 | `test:visuals` | Marker bounds, occlusion, coverage tangency, past/future split, arrow direction, buffer reuse, geographic assets |
 | `test:recovery` | Healthy/failure states, safe diagnostics, targeted reset, storage denial, root placement |
+| `test:night-ground` | Ground tonal parameters, defaults/clamping, city-light/twilight invariants, slider rendering and preference wiring |
 
 Use `CATALOG_BENCH_OBJECTS=100000 npm run benchmark:catalog` for temporary synthetic
 metadata/index measurements, not browser FPS or SGP4 benchmarks. Backend

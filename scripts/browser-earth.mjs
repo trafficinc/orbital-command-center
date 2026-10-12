@@ -38,6 +38,38 @@ async function zoom(page) {
   }
 }
 
+async function groundPixels(page) {
+  return page.locator('canvas').evaluate(canvas => {
+    const gl = canvas.getContext('webgl2');
+    const x = Math.floor(canvas.width * 0.35), y = Math.floor(canvas.height * 0.35);
+    const width = Math.floor(canvas.width * 0.3), height = Math.floor(canvas.height * 0.3);
+    const bytes = new Uint8Array(width * height * 4);
+    gl.readPixels(x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    let total = 0, gradient = 0;
+    for (let i = 0; i < bytes.length; i += 4) {
+      total += bytes[i] + bytes[i + 1] + bytes[i + 2];
+      if ((i / 4) % width) gradient += Math.abs(bytes[i] - bytes[i - 4]) + Math.abs(bytes[i + 1] - bytes[i - 3]) + Math.abs(bytes[i + 2] - bytes[i - 2]);
+    }
+    return { mean: total / (width * height * 3), gradient: gradient / (width * height * 3) };
+  });
+}
+
+async function groundClarity(page, percent) {
+  await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();
+  await page.getByLabel('Night ground clarity', { exact: true }).fill(String(percent));
+  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await page.waitForSelector(`.globe-stage[data-night-ground-clarity="${percent / 100}"]`);
+  await page.waitForTimeout(150);
+}
+
+async function rotateToLand(page) {
+  const box = await page.locator('canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.345, { steps: 16 });
+  await page.mouse.up(); await page.waitForTimeout(900);
+}
+
 try {
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
@@ -117,5 +149,51 @@ try {
   await fallback.goto(url); await fallback.waitForSelector('.globe-stage[data-assets-loaded="true"][data-terrain-loaded="unavailable"][data-geography-loaded="unavailable"]');
   assert((await pixels(fallback)).lit > 2000, 'Unavailable optional layers cannot blank the globe');
   await fallback.close();
-  console.log('Passed desktop/mobile close-up Earth pixels, Retina rendering, quality tiers, rotation, and missing-detail fallback.');
+  for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    let daySide = false;
+    await page.addInitScript(() => {
+      if (localStorage.getItem('night-ground-fixture')) return;
+      localStorage.setItem('night-ground-fixture', '1');
+      localStorage.setItem('orbital-preferences', JSON.stringify({ grid: false, lighting: true, trail: false, quality: 'balanced', relief: true, nightGroundClarity: 0.5 }));
+    });
+    await page.route('**/api/positions', async route => {
+      const response = await route.fetch(), body = await response.json();
+      const direction = [-2.6, 3, -1.3].map(value => value / Math.hypot(2.6, 3, 1.3) * (daySide ? -1 : 1));
+      body.sun_ecef = direction;
+      if (body.sun_samples) body.sun_samples.directions_ecef = body.sun_samples.offsets_seconds.map(() => direction);
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(url);
+    await page.waitForSelector('.globe-stage[data-assets-loaded="true"][data-marker-mode="interpolated"][data-terrain-enabled="true"]');
+    await page.getByRole('button', { name: 'Pause simulation', exact: true }).click();
+    await page.waitForSelector('.globe-stage[data-marker-mode="exact"]');
+    await zoom(page);
+    const supported = (await pixels(page)).maxTextureSize;
+    await page.waitForSelector(`.globe-stage[data-earth-texture-width="${supported >= 4096 ? 4096 : 2048}"]`);
+    await rotateToLand(page);
+    await groundClarity(page, 0); const dark = await groundPixels(page);
+    await page.screenshot({ path: `artifacts/night-ground-dark-${viewport.width}.png` });
+    await groundClarity(page, 100); const enhanced = await groundPixels(page);
+    assert(enhanced.mean > dark.mean + 8 && enhanced.gradient > dark.gradient, 'Enhanced night ground reveals local surface contrast');
+    await page.screenshot({ path: `artifacts/night-ground-clear-${viewport.width}.png` });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbital-preferences')).nightGroundClarity), 1);
+    daySide = true; await page.reload();
+    await page.waitForSelector('.globe-stage[data-assets-loaded="true"][data-marker-mode="interpolated"][data-terrain-enabled="true"][data-night-ground-clarity="1"]');
+    await page.getByRole('button', { name: 'Pause simulation', exact: true }).click();
+    await page.waitForSelector('.globe-stage[data-marker-mode="exact"]'); await zoom(page);
+    await page.waitForSelector(`.globe-stage[data-earth-texture-width="${supported >= 4096 ? 4096 : 2048}"]`);
+    await rotateToLand(page);
+    const dayEnhanced = await groundPixels(page); await groundClarity(page, 0); const dayDark = await groundPixels(page);
+    assert(Math.abs(dayEnhanced.mean - dayDark.mean) < 0.5, 'Night ground control leaves daytime rendering unchanged');
+    await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'Reset night ground clarity', exact: true }).click();
+    assert.equal(await page.getByLabel('Night ground clarity', { exact: true }).inputValue(), '50');
+    await page.getByLabel('Day / night lighting', { exact: true }).uncheck();
+    assert(await page.getByLabel('Night ground clarity', { exact: true }).isDisabled());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await context.close();
+  }
+  console.log('Passed desktop/mobile close-up Earth pixels, quality tiers, overlays, missing-detail fallback, night ground contrast, saved controls, and unchanged daytime rendering.');
 } finally { await browser.close(); }

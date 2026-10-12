@@ -18,6 +18,7 @@ and forecasts. AI is an optional backend add-on, not a dependency of tracking.
 | Call the backend directly | [API reference](api.md) |
 | Configure, run offline, or troubleshoot | [Operations](operations.md) |
 | Change code and verify it | [Development](development.md) |
+| Review verification, limitations, and release gates | [Release readiness](release-readiness.md) |
 
 ## Project boundaries
 

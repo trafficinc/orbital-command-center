@@ -20,7 +20,10 @@
     "test:browser:earth": "node scripts/browser-earth.mjs",
     "test:visuals": "node scripts/test-visuals.mjs",
     "test:recovery": "node scripts/test-recovery.mjs",
-    "test:browser:recovery": "node scripts/browser-recovery.mjs"
+    "test:browser:recovery": "node scripts/browser-recovery.mjs",
+    "test:night-ground": "node scripts/test-night-ground.mjs",
+    "smoke:offline": "node scripts/smoke-offline.mjs",
+    "check:release": "node scripts/check-release.mjs"
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",

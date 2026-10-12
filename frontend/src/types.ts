@@ -63,7 +63,7 @@ export type ExactReading = {
 export type Track = { satellite_id: string; revision: string; ecef_km: number[][]; timestamps: string[]; sunlit: boolean[] | null };
 export type Observer = { lat: number; lon: number; name: string; elevation_m?: number };
 export type Preferences = { grid: boolean; lighting: boolean; trail: boolean; quality: string;
-  relief?: boolean; geography?: boolean; coverage?: boolean };
+  relief?: boolean; geography?: boolean; coverage?: boolean; nightGroundClarity?: number };
 export type CatalogStatus = {
   mode: string;
   offline: boolean;

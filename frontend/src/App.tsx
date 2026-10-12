@@ -14,6 +14,8 @@ import { CatalogResults, CatalogPagination } from './CatalogResults';
 import { useCatalog } from './useCatalog';
 import { useTimezone } from './TimezoneContext';
 import { TimezoneSettings } from './TimezoneSettings';
+import { NightGroundSettings } from './NightGroundSettings';
+import { DEFAULT_NIGHT_GROUND_CLARITY } from './night-ground';
 import { LocalDateTimeInput } from './LocalDateTimeInput';
 import { localDay, resolveLocalTime } from './timezone';
 import type { LocalTimeResolution } from './timezone';
@@ -75,6 +77,7 @@ export function App() {
   const [pickingLocation, setPickingLocation] = useState(false);
   const [preferences, setPreferences] = useStored<Preferences>('orbital-preferences', {
     grid: false, lighting: true, trail: true, quality: 'balanced', relief: true, geography: false, coverage: false,
+    nightGroundClarity: DEFAULT_NIGHT_GROUND_CLARITY,
   });
   const [tab, setTab] = useState('overview');
   const [view, setView] = useState('mission');
@@ -481,6 +484,7 @@ export function App() {
     <footer className="status-bar"><div><span className={`status-dot ${connectionError || !status ? 'amber' : ''}`} /><span>{connectionError ? 'Connection interrupted' : status ? 'Orbital engine ready' : 'Connecting to engine'}</span><span className="status-divider" /><span>{status?.count ?? '--'} catalog objects</span>{snapshot?.errors.length ? <span className="amber-text">{snapshot.errors.length} propagation errors</span> : null}</div><div><span className="mono">{view === 'mission' && fps ? fps : '--'} FPS</span><span className="status-divider" /><span>SGP4 / WGS84</span><button onClick={() => setSheet('data')}>Data & credits<ArrowUpRight size={11} /></button></div></footer>
     {sheet && <div className="modal-backdrop" onClick={() => setSheet('')}><section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={event => event.stopPropagation()}><div className="dialog-heading"><h2 id="dialog-title">{sheet === 'settings' ? 'Display settings' : 'Data & credits'}</h2><IconButton title="Close dialog" onClick={() => setSheet('')}><X size={19} /></IconButton></div>
       {sheet === 'settings' ? <div className="dialog-body">{[['grid', 'Geographic grid'], ['lighting', 'Day / night lighting'], ['relief', 'Terrain shading'], ['geography', 'Borders, coastlines & cities'], ['coverage', 'Geometric footprint & horizon'], ['trail', 'Selected orbital track']].map(([key, name]) => <label className="setting-row" key={key}><span>{name}</span><input type="checkbox" checked={(preferences[key as keyof Preferences] ?? (key === 'relief')) as boolean} onChange={event => setPreferences(previous => ({ ...previous, [key]: event.target.checked }))} /></label>)}<label className="setting-row"><span>Rendering quality</span><select value={preferences.quality} onChange={event => setPreferences(previous => ({ ...previous, quality: event.target.value }))}><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
+        <NightGroundSettings value={preferences.nightGroundClarity} disabled={!preferences.lighting} onChange={nightGroundClarity => setPreferences(previous => ({ ...previous, nightGroundClarity }))} />
         <label className="setting-row"><span>Globe object budget</span><select aria-label="Globe object budget" value={displayBudget} onChange={event => setDisplayBudget(Number(event.target.value))}>{[100, 500, 1000, 2000, 5000, 10000].map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label><TimezoneSettings /></div>
       : <div className="dialog-body"><div className="source-heading"><span className="status-dot amber" /><strong>{status?.mode === 'snapshot' ? 'Bundled orbital data' : status?.mode === 'custom' ? 'Local TLE catalog' : 'Cached orbital catalog'}</strong></div>
         {status?.groups.map(source => <div className="source-row" key={source.id}><span>{source.name}</span><span>{displayDate(source.fetched_at)}<small>{displayTime(source.fetched_at)} {zoneLabel(source.fetched_at)}</small></span></div>)}

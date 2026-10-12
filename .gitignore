@@ -2,6 +2,9 @@
 __pycache__/
 .pytest_cache/
 .env
+.env.*
+!.env.example
+.DS_Store
 *.egg-info/
 node_modules/
 dist/

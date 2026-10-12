@@ -31,6 +31,11 @@ spherical zero-elevation illustrations, not sensor coverage or visible-pass
 predictions. Selected orbits distinguish dimmed past segments from brighter
 future segments, with direction arrows. Scroll zoom follows the cursor; dragging
 or scrolling interrupts automatic locate/reset movement.
+
+For clearer night-side ground, increase **Display settings > Night ground clarity**.
+The default is 50%; the reset icon restores it. Enable day/night lighting to use
+the control. Terrain shading adds subtle night-side relief in Balanced and High
+quality. This adjusts surface presentation, not city lights or observing forecasts.
 On narrower screens, use the catalog button and selected-object summary to open the
 collapsible panels.
 
