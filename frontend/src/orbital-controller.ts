@@ -1,10 +1,13 @@
 import type { ExactReading, Observer, Snapshot } from './types';
 import { api, iso } from './utils';
 import { bufferHorizon, exactAtClock, needsBuffer, snapshotCovers } from './orbital-math';
+import { BufferRevisionError, fetchBatchedSnapshots } from './snapshot-batches';
+import type { BufferRequest } from './snapshot-batches';
 
 export type OrbitalInput = {
   timestamp: number; revision?: string; selected: string; generation: number;
   observer: Observer; playing: boolean; speed: number;
+  satelliteIds?: string[];
 };
 export type OrbitalOutput = {
   snapshot: Snapshot | null; reading: ExactReading | null;
@@ -12,13 +15,14 @@ export type OrbitalOutput = {
   readingGeneration: number | null;
 };
 export type OrbitalTransport = {
-  snapshot: (request: { timestamp: string; adaptive: true; horizon_seconds: number; selected_satellite_id: string }, signal: AbortSignal) => Promise<Snapshot>;
+  snapshot: (request: BufferRequest, signal: AbortSignal) => Promise<Snapshot>;
   reading: (request: OrbitalInput, signal: AbortSignal) => Promise<ExactReading>;
 };
 
 const defaultTransport: OrbitalTransport = {
-  snapshot: (request, signal) => api('/api/positions', { method: 'POST',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]), body: JSON.stringify(request) }),
+  snapshot: (request, signal) => fetchBatchedSnapshots(request, AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    (batch, batchSignal) => api('/api/positions', { method: 'POST',
+      signal: AbortSignal.any([batchSignal, AbortSignal.timeout(20000)]), body: JSON.stringify(batch) })),
   reading: (request, signal) => {
     const query = new URLSearchParams({ timestamp: iso(request.timestamp), lat: String(request.observer.lat),
       lon: String(request.observer.lon), observer_elevation_m: String(request.observer.elevation_m ?? 0) });
@@ -27,7 +31,7 @@ const defaultTransport: OrbitalTransport = {
   },
 };
 
-const bufferContext = (input: OrbitalInput) => `${input.revision}:${input.selected}:${input.generation}`;
+const bufferContext = (input: OrbitalInput) => `${input.revision}:${input.selected}:${input.generation}:${input.satelliteIds?.join(',') ?? 'all'}`;
 const readingContext = (input: OrbitalInput) => `${bufferContext(input)}:${input.observer.lat}:${input.observer.lon}:${input.observer.elevation_m ?? 0}:${input.playing}`;
 
 export class OrbitalController {
@@ -42,6 +46,7 @@ export class OrbitalController {
   private latency = 0.3;
   private disposed = false;
   private reportedRevision = '';
+  private bufferDirty = true;
 
   constructor(private onChange: (output: OrbitalOutput) => void,
     private onRevisionMismatch: () => void,
@@ -62,6 +67,7 @@ export class OrbitalController {
     this.input = input;
     const wall = this.wallClock();
     if (!previous || bufferContext(previous) !== bufferContext(input)) {
+      this.bufferDirty = true;
       this.bufferJob?.abort(); this.bufferJob = null; this.bufferSerial++; this.nextBuffer = previous ? wall + 100 : 0;
       this.change({ bufferError: '', snapshot: snapshotCovers(this.output.snapshot, input.timestamp, input.revision) ? this.output.snapshot : null });
     }
@@ -71,8 +77,8 @@ export class OrbitalController {
       this.change({ reading: null, readingGeneration: null, readingError: '', readingBusy: false });
     }
     if (!input.revision || !input.selected) return;
-    if (!this.bufferJob && wall >= this.nextBuffer && needsBuffer(this.output.snapshot, input.timestamp, input.revision,
-      input.selected, input.playing, input.speed, this.latency)) this.fetchBuffer({ ...input });
+    if ((!input.satelliteIds || input.satelliteIds.length) && !this.bufferJob && wall >= this.nextBuffer && (this.bufferDirty || needsBuffer(this.output.snapshot, input.timestamp, input.revision,
+      input.selected, input.playing, input.speed, this.latency))) this.fetchBuffer({ ...input });
     if (!this.readingJob && wall >= this.nextReading &&
       (input.playing || !exactAtClock(this.output.reading, input.timestamp, input.selected, input.revision))) this.fetchReading({ ...input });
   }
@@ -89,7 +95,8 @@ export class OrbitalController {
     this.nextBuffer = start + 1000;
     try {
       const result = await this.transport.snapshot({ timestamp: iso(request.timestamp - 1000), adaptive: true,
-        horizon_seconds: bufferHorizon(request.speed, this.latency), selected_satellite_id: request.selected }, job.signal);
+        horizon_seconds: bufferHorizon(request.speed, this.latency), selected_satellite_id: request.selected,
+        satellite_ids: request.satelliteIds }, job.signal);
       if (this.disposed || serial !== this.bufferSerial || job.signal.aborted) return;
       this.latency = this.latency * 0.7 + Math.min(10, Math.max(0.05, (this.wallClock() - start) / 1000)) * 0.3;
       if (result.revision !== request.revision) {
@@ -97,10 +104,12 @@ export class OrbitalController {
       }
       if (!result.adaptive || result.frame !== 'ITRS' || result.units !== 'km' || result.selected_satellite_id !== request.selected) throw new Error('Invalid orbital buffer response');
       if (!snapshotCovers(result, this.input!.timestamp, request.revision)) return;
+      this.bufferDirty = false;
       this.change({ snapshot: result, bufferError: '' });
     } catch (error) {
       if (this.disposed || serial !== this.bufferSerial || job.signal.aborted) return;
       this.nextBuffer = this.wallClock() + 5000;
+      if (error instanceof BufferRevisionError) this.catalogChanged(error.revision);
       this.change({ bufferError: error instanceof Error ? error.message : 'Position buffer unavailable. Retrying.' });
     } finally {
       if (serial === this.bufferSerial) this.bufferJob = null;

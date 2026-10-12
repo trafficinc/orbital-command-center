@@ -22,7 +22,7 @@ export function useOrbitalData(input: Omit<OrbitalInput, 'timestamp'>, clock: Mu
   useEffect(() => {
     controller.current?.update({ ...input, timestamp: clock.current });
   }, [input.selected, input.revision, input.generation, input.playing, input.speed,
-    input.observer.lat, input.observer.lon, input.observer.elevation_m, clock]);
+    input.observer.lat, input.observer.lon, input.observer.elevation_m, input.satelliteIds, clock]);
 
   return data;
 }

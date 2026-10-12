@@ -25,6 +25,7 @@ class OrbitCatalog:
         self.satellites = {}
         self.groups = {}
         self.source = "local_tle"
+        self.source_metadata = {}
         self.revision = str(path.stat().st_mtime_ns)
         self.ephemeris = solar_ephemeris()
         lines = [line.strip() for line in path.read_text().splitlines() if line.strip()]
@@ -52,12 +53,13 @@ class OrbitCatalog:
             raise ValueError("Empty catalog")
 
     @classmethod
-    def from_omm(cls, grouped_records: dict, revision: str, source: str):
+    def from_omm(cls, grouped_records: dict, revision: str, source: str, source_metadata=None):
         catalog = cls.__new__(cls)
         catalog.ts = load.timescale(builtin=True)
         catalog.satellites = {}
         catalog.groups = {}
         catalog.source = source
+        catalog.source_metadata = source_metadata or {}
         catalog.revision = revision
         catalog.ephemeris = solar_ephemeris()
         for group, records in grouped_records.items():
@@ -90,6 +92,7 @@ class OrbitCatalog:
             "element_age_days": age,
             "stale": abs(age) > 7,
             "source": self.source,
+            **self.source_metadata.get(self.groups.get(str(satellite.model.satnum)), {}),
         }
 
     def list_satellites(self):

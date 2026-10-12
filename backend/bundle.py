@@ -9,18 +9,19 @@ from pathlib import Path
 import numpy as np
 
 from backend.orbits import OrbitCatalog
-
-
-BUNDLE_FILES = {"stations": "stations.json", "visual": "visual.json", "gps-ops": "gps.json"}
+from backend.sources import catalog_revision
 
 
 def encoded_json(value):
     return (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=True, allow_nan=False) + "\n").encode()
 
 
-def write_bundle(directory: Path, records, downloads, updated_at):
+def write_bundle(directory: Path, records, downloads, updated_at, sources):
     normalized, dates, counts, payloads = {}, {}, {}, {}
-    for group, filename in BUNDLE_FILES.items():
+    for source in sources:
+        if not source.enabled:
+            continue
+        group, filename = source.id, source.bundle_file
         rows = records.get(group)
         if not isinstance(rows, list) or not rows or len(rows) > 20000:
             raise ValueError(f"Invalid bundled catalog: {group}")
@@ -40,10 +41,17 @@ def write_bundle(directory: Path, records, downloads, updated_at):
         normalized[group], counts[group] = rows, len(rows)
         payloads[filename] = encoded_json(rows)
     manifest = json.loads((directory / "manifest.json").read_text())
-    manifest.update({"provider": "CelesTrak", "groups": list(BUNDLE_FILES), "downloads": dates,
-                     "downloaded_at": max(dates.values()), "updated_at": updated_at.isoformat(),
-                     "counts": counts, "revision": hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()[:16],
-                     "checksums": {name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}})
+    all_dates = {**manifest.get("downloads", {}), **dates}
+    providers = {**manifest.get("providers", {}), **{source.id: {"provider": source.provider, "group": source.group} for source in sources if source.enabled}}
+    provider_names = {value["provider"] for value in providers.values()}
+    provider_name = next(iter(provider_names)) if len(provider_names) == 1 else "Mixed"
+    manifest.update({"provider": "CelesTrak" if provider_name == "celestrak" else provider_name,
+                     "groups": list(all_dates), "downloads": all_dates,
+                     "downloaded_at": max(datetime.fromisoformat(value.replace("Z", "+00:00")) for value in all_dates.values()).isoformat(),
+                     "updated_at": updated_at.isoformat(),
+                     "providers": providers,
+                     "counts": {**manifest.get("counts", {}), **counts}, "revision": catalog_revision(normalized, sources),
+                     "checksums": {**manifest.get("checksums", {}), **{name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()}}})
     payloads["manifest.json"] = encoded_json(manifest)
 
     # Stage every file and backup first; publish the manifest last, restoring on failure.

@@ -9,8 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import main
-from backend.bundle import BUNDLE_FILES
-from backend.catalog import CatalogService, GROUPS
+from backend.catalog import CatalogService, DATA
+from backend.sources import load_sources
+
+BUNDLE_FILES = {source.id: source.bundle_file for source in load_sources(DATA / "sources.json") if source.enabled}
+GROUPS = list(BUNDLE_FILES)
 
 
 @pytest.fixture
@@ -20,7 +23,7 @@ def service(tmp_path, monkeypatch):
     monkeypatch.delenv("ORBIT_OFFLINE", raising=False)
     directory = tmp_path / "data"
     directory.mkdir()
-    for name in [*BUNDLE_FILES.values(), "manifest.json"]:
+    for name in [*BUNDLE_FILES.values(), "manifest.json", "sources.json"]:
         shutil.copy2(Path("backend/data") / name, directory / name)
     monkeypatch.setattr("backend.catalog.utcnow", lambda: datetime(2030, 1, 1, tzinfo=timezone.utc))
     return CatalogService(tmp_path / "cache.sqlite3", directory)

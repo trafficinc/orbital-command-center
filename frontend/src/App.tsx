@@ -9,11 +9,17 @@ import {
 import { Globe } from './Globe';
 import { ForecastResults } from './ForecastResults';
 import { BundledData } from './BundledData';
+import { CatalogFilters } from './CatalogFilters';
+import { CatalogResults, CatalogPagination } from './CatalogResults';
+import { useCatalog } from './useCatalog';
+import { DEFAULT_FILTERS, filterRequest, OBJECT_TYPES, PURPOSES } from './catalog-filters';
 import { forecastCalendar, forecastEntries } from './forecast';
 import { useOrbitalData } from './useOrbitalData';
 import { exactAtClock, snapshotCovers } from './orbital-math';
-import type { CatalogStatus, Forecast, Observer, Preferences, Satellite, Track, VisibilityMode } from './types';
-import { api, coordinate, displayName, downloadFile, GROUP_COLORS, GROUP_NAMES, iso, PRESETS, utcDate, utcTime } from './utils';
+import type { CatalogFilterState, CatalogPage, CatalogStatus, Forecast, Observer, Preferences, Satellite, Track, VisibilityMode } from './types';
+import { api, coordinate, displayName, downloadFile, iso, PRESETS, utcDate, utcTime } from './utils';
+
+const EMPTY_IDS: string[] = [];
 
 function useStored<T>(key: string, fallback: T) {
   const [value, setValue] = useState<T>(() => {
@@ -33,8 +39,9 @@ function Loading({ text = 'Loading' }: { text?: string }) {
 
 export function App() {
   const [status, setStatus] = useState<CatalogStatus | null>(null);
-  const [satellites, setSatellites] = useState<Satellite[]>([]);
+  const [selectedMetadata, setActiveSatellite] = useState<Satellite | undefined>();
   const [selected, setSelected] = useState('25544');
+  const activeSatellite = selectedMetadata?.satellite_id === selected ? selectedMetadata : undefined;
   const [track, setTrack] = useState<Track | null>(null);
   const [trackError, setTrackError] = useState('');
   const [connectionError, setConnectionError] = useState('');
@@ -48,7 +55,10 @@ export function App() {
   playback.current = { playing, speed, live };
   const initialized = useRef(false);
   const [query, setQuery] = useState('');
-  const [group, setGroup] = useState('all');
+  const [filters, setFilters] = useStored<CatalogFilterState>('orbital-catalog-filters', DEFAULT_FILTERS);
+  const [displayBudget, setDisplayBudget] = useStored<number>('orbital-display-budget', 2000);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [favorites, setFavorites] = useStored<string[]>('orbital-favorites', ['25544', '20580']);
   const [observer, setObserver] = useStored<Observer>('orbital-observer', PRESETS[0]);
@@ -78,8 +88,20 @@ export function App() {
   const [bundleBusy, setBundleBusy] = useState(false);
   const [bundleError, setBundleError] = useState('');
   const bundleRequestBusy = useRef(false);
+  const filterAsOf = filters.max_age_days !== '' ? Math.floor(now / 300000) * 300000 : null;
+  const criteria = useMemo(() => filterRequest(filters, query, favoritesOnly ? favorites : null, filterAsOf), [filters, query, favoritesOnly, favorites, filterAsOf]);
+  const catalogData = useCatalog(criteria, status?.catalog_revision, displayBudget, refreshStatus);
+  const satellites = catalogData.page?.satellites || [];
+  const displayReady = catalogData.display?.catalog_revision === status?.catalog_revision;
+  const globeSatellites = useMemo(() => {
+    const rows = displayReady ? catalogData.display!.satellites : [];
+    return activeSatellite && !rows.some(row => row.satellite_id === selected) ? [...rows, activeSatellite] : rows;
+  }, [catalogData.display, displayReady, activeSatellite, selected]);
+  const satelliteIds = useMemo(() => globeSatellites.map(satellite => satellite.satellite_id), [globeSatellites]);
+  const GROUP_NAMES = useMemo<Record<string, string>>(() => Object.fromEntries((status?.groups || []).map(source => [source.id, source.name])), [status?.groups]);
+  const GROUP_COLORS = useMemo<Record<string, string>>(() => Object.fromEntries((status?.groups || []).map(source => [source.id, source.color])), [status?.groups]);
   const orbital = useOrbitalData({ revision: status?.revision, selected, generation: clockGeneration,
-    observer, playing, speed }, clock, refreshStatus);
+    observer, playing, speed, satelliteIds: displayReady ? satelliteIds : EMPTY_IDS }, clock, refreshStatus);
   const snapshot = orbital.snapshot;
   const candidateReading = orbital.reading;
   const reading = candidateReading && orbital.readingGeneration === clockGeneration &&
@@ -161,14 +183,22 @@ export function App() {
   useEffect(() => {
     if (!status) return;
     const controller = new AbortController();
-    api<{ satellites: Satellite[] }>('/api/catalog', { signal: controller.signal }).then(result => {
-      const priority = (sat: Satellite) => sat.satellite_id === '25544' ? 0 : sat.satellite_id === '20580' ? 1 : sat.satellite_id === '48274' ? 2 : 3;
-      const sorted = result.satellites.sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name));
-      setSatellites(sorted);
-      setSelected(id => sorted.some(sat => sat.satellite_id === id) ? id : sorted[0]?.satellite_id || '');
-    }).catch(() => { if (!controller.signal.aborted) setConnectionError('Catalog could not be loaded.'); });
+    setActiveSatellite(undefined);
+    api<{ revision: string; catalog_revision: string; satellite: Satellite }>(`/api/catalog/${selected}`, { signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.revision !== status.revision || result.catalog_revision !== status.catalog_revision) { refreshStatus(); return; }
+      setActiveSatellite(result.satellite);
+    }).catch(async error => {
+      if (controller.signal.aborted) return;
+      if (/Unknown satellite/.test(error.message)) {
+        try {
+          const result = await api<CatalogPage>('/api/catalog?limit=1', { signal: controller.signal });
+          if (!controller.signal.aborted && result.satellites[0]) setSelected(result.satellites[0].satellite_id);
+        } catch { if (!controller.signal.aborted) setConnectionError('Catalog could not be loaded.'); }
+      } else setConnectionError('Catalog could not be loaded.');
+    });
     return () => controller.abort();
-  }, [status?.revision]);
+  }, [status?.revision, status?.catalog_revision, selected]);
 
   const trackWindow = Math.floor(now / 300000);
   useEffect(() => {
@@ -202,19 +232,14 @@ export function App() {
     return () => window.removeEventListener('keydown', close);
   }, [sheet, sidebarOpen, inspectorOpen]);
 
-  const filtered = useMemo(() => satellites.filter(sat =>
-    (group === 'all' || sat.group === group) && (!favoritesOnly || favorites.includes(sat.satellite_id)) &&
-    (!query || `${sat.name} ${sat.satellite_id} ${displayName(sat)}`.toLowerCase().includes(query.toLowerCase()))),
-  [satellites, query, group, favoritesOnly, favorites]);
-  const activeSatellite = satellites.find(sat => sat.satellite_id === selected);
+  const filtered = satellites;
   const telemetry = reading ? { latitude: reading.latitude_deg, longitude: reading.longitude_deg,
     altitude: reading.altitude_km, speed: reading.speed_km_s, xyz: reading.ecef_km } : null;
   const failedSelected = snapshot?.errors.find(item => item.satellite_id === selected);
   const elementAge = activeSatellite ? (now - Date.parse(activeSatellite.element_epoch)) / 86400000 : 0;
   const stale = Math.abs(elementAge) > 7;
-  const favoritesCount = satellites.filter(sat => favorites.includes(sat.satellite_id)).length;
+  const favoritesCount = favorites.length;
   const dayStart = Math.floor(now / 86400000) * 86400000;
-  const availableGroups = [...new Set(satellites.map(sat => sat.group))];
   const positionsValid = snapshotCovers(snapshot, now, status?.revision) && Boolean(snapshot?.objects.length);
 
   function seek(value: number) {
@@ -226,6 +251,22 @@ export function App() {
   }
   function toggleFavorite(id: string) {
     setFavorites(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  }
+  async function exportCatalog() {
+    if (exportBusy || !status) return;
+    setExportBusy(true); setExportError('');
+    try {
+      let cursor: string | null = null;
+      const rows: Satellite[] = [];
+      do {
+        const result: CatalogPage = await api('/api/catalog/search', { method: 'POST', signal: AbortSignal.timeout(60000),
+          body: JSON.stringify({ ...criteria, limit: 500, cursor, catalog_revision: status.catalog_revision }) });
+        if (result.matching > 100000) throw new Error('Export is limited to 100,000 objects. Narrow the filters.');
+        rows.push(...result.satellites); cursor = result.next_cursor;
+      } while (cursor);
+      downloadFile('orbital-catalog.json', JSON.stringify(rows, null, 2));
+    } catch (error) { setExportError(error instanceof Error ? error.message : 'Export failed'); }
+    finally { setExportBusy(false); }
   }
   function goLive() {
     clock.current = Date.now(); setNow(clock.current); setSpeed(1); setLive(true); setPlaying(true); setClockGeneration(value => value + 1);
@@ -293,27 +334,19 @@ export function App() {
   }
 
   const satelliteList = <>
-    <div className="sidebar-heading"><div><span className="eyebrow">CATALOG</span><h2>{favoritesOnly ? 'Watchlist' : 'Tracked objects'}</h2></div><span className="count-box">{filtered.length}</span>
+    <div className="sidebar-heading"><div><span className="eyebrow">CATALOG</span><h2>{favoritesOnly ? 'Watchlist' : 'Tracked objects'}</h2></div><span className="count-box">{catalogData.page?.matching ?? '--'}</span>
       <IconButton title="Close catalog" className="mobile-only" onClick={() => setSidebarOpen(false)}><X size={17} /></IconButton>
     </div>
     <label className="search-field"><Search size={16} /><input aria-label="Search satellites" placeholder="Search name or NORAD ID" value={query} onChange={event => setQuery(event.target.value)} />
       {query && <IconButton title="Clear search" onClick={() => setQuery('')}><X size={13} /></IconButton>}
     </label>
-    <div className="catalog-filter"><ListFilter size={14} /><select aria-label="Satellite group" value={group} onChange={event => setGroup(event.target.value)}>
-      <option value="all">All orbital groups</option>{availableGroups.map(value => <option key={value} value={value}>{GROUP_NAMES[value]}</option>)}
-    </select><span>{filtered.length} / {satellites.length}</span><IconButton title="Filter watchlist" active={favoritesOnly} onClick={() => setFavoritesOnly(value => !value)}><Star size={13} /></IconButton></div>
-    <div className="satellite-list" role="list" aria-label="Satellite catalog">
-      {!status && <Loading text="Connecting to catalog" />}
-      {status && !filtered.length && <div className="empty-state"><Search size={22} /><strong>No matching objects</strong><button className="text-button" onClick={() => { setQuery(''); setGroup('all'); setFavoritesOnly(false); }}>Clear filters</button></div>}
-      {filtered.map(sat => <div key={sat.satellite_id} role="listitem" className={`satellite-row ${selected === sat.satellite_id ? 'selected' : ''}`}>
-        <button className="satellite-select" onClick={() => selectSatellite(sat.satellite_id)} aria-pressed={selected === sat.satellite_id}>
-          <span className="object-dot" style={{ background: GROUP_COLORS[sat.group] }} /><span className="satellite-row-copy"><strong>{sat.name}</strong><span>{sat.satellite_id} <i />{GROUP_NAMES[sat.group]}</span></span>
-        </button><IconButton title={`${favorites.includes(sat.satellite_id) ? 'Remove from' : 'Add to'} watchlist: ${sat.name}`} className="favorite-button" onClick={() => toggleFavorite(sat.satellite_id)}>
-          <Star size={14} fill={favorites.includes(sat.satellite_id) ? 'currentColor' : 'none'} />
-        </IconButton>
-      </div>)}
-    </div>
-    <div className="catalog-footer"><div><span className="status-dot" /><span>{status?.mode === 'custom' ? 'Local TLE elements' : 'CelesTrak GP elements'}</span><IconButton title="Catalog data details" onClick={() => setSheet('data')}><Info size={14} /></IconButton></div>
+    <CatalogFilters filters={filters} onChange={setFilters} groups={status?.groups || []} query={query} clearQuery={() => { setQuery(''); setFavoritesOnly(false); }} />
+    {catalogData.busy && <Loading text="Loading catalog" />}
+    {catalogData.error && <div className="notice error-notice" role="alert">{catalogData.error}</div>}
+    {!catalogData.busy && catalogData.page?.matching === 0 && <div className="empty-state"><strong>No matching objects</strong></div>}
+    <CatalogResults rows={filtered} page={catalogData.page} selected={selected} favorites={favorites} names={GROUP_NAMES} colors={GROUP_COLORS} onSelect={selectSatellite} onFavorite={toggleFavorite} />
+    <CatalogPagination page={catalogData.page} busy={catalogData.busy} previous={catalogData.previous} next={catalogData.next} hasPrevious={catalogData.hasPrevious} />
+    <div className="catalog-footer"><div><span className="status-dot" /><span>{status?.mode === 'custom' ? 'Local TLE elements' : 'OMM orbital elements'}</span><IconButton title="Catalog data details" onClick={() => setSheet('data')}><Info size={14} /></IconButton></div>
       <span>{status?.mode === 'snapshot' ? 'Bundled snapshot' : status?.mode === 'custom' ? 'Local TLE catalog' : 'Persistent cache'}<span className="mono">{status?.count || 0} objects</span></span>
     </div>
   </>;
@@ -330,6 +363,12 @@ export function App() {
         {failedSelected && <div className="notice error-notice"><AlertTriangle size={16} />{failedSelected.error}</div>}
         {orbital.readingError && <div className="notice error-notice" role="alert">{orbital.readingError}</div>}
         <div className="reading-stamp"><span className={`status-dot ${!reading ? 'amber' : ''}`} /><span>{reading ? 'Exact sample' : 'Synchronizing reading'}</span><span className="mono" title={reading?.timestamp}>{reading ? `${utcTime(reading.timestamp)} UTC` : '--'}</span></div>
+        <section className="parameter-section classification-readings"><h3>CLASSIFICATION</h3><dl>
+          <div><dt>Object type</dt><dd>{OBJECT_TYPES[activeSatellite?.object_type || 'unknown']}</dd></div>
+          <div><dt>Purpose</dt><dd>{(activeSatellite?.purposes?.length ? activeSatellite.purposes : ['unknown']).map(value => PURPOSES[value]).join(', ')}</dd></div>
+        </dl>{activeSatellite?.classification_conflict && <div className="notice">Conflicting object-type evidence; type is Unknown.</div>}
+        {activeSatellite?.classification_sources?.map((evidence, index) => <a className="classification-evidence" key={index} href={evidence.source.url} target="_blank" rel="noreferrer">{evidence.source.name}<span>{evidence.classified_at}</span><ArrowUpRight size={11} /></a>)}
+        </section>
         <div className="telemetry-primary"><div><span className="eyebrow">ALTITUDE</span><strong>{telemetry ? telemetry.altitude.toFixed(1) : '---'}<small>km</small></strong></div><div><span className="eyebrow">ORBITAL SPEED</span><strong>{telemetry ? telemetry.speed.toFixed(2) : '---'}<small>km/s</small></strong></div></div>
         <div className="coordinates"><div><span>Latitude</span><strong>{telemetry ? coordinate(telemetry.latitude) : 'Updating'}</strong></div><div><span>Longitude</span><strong>{telemetry ? coordinate(telemetry.longitude, false) : 'Updating'}</strong></div></div>
         <div className="action-row"><button className="primary-button" disabled={!telemetry} onClick={() => setFocusToken(value => value + 1)}><Crosshair size={15} />Locate object</button><IconButton title="Watch selected satellite" active={favorites.includes(selected)} onClick={() => toggleFavorite(selected)}><Star size={17} fill={favorites.includes(selected) ? 'currentColor' : 'none'} /></IconButton></div>
@@ -393,25 +432,29 @@ export function App() {
       {(sidebarOpen || inspectorOpen) && <button className="mobile-scrim" aria-label="Close side panel" onClick={() => { setSidebarOpen(false); setInspectorOpen(false); }} />}
       <aside className={`catalog-sidebar ${sidebarOpen ? 'mobile-open' : ''}`}>{satelliteList}</aside>
       <main className="main-workspace">
-        <div className="scene-header"><div><span className="eyebrow">{view === 'catalog' ? 'OBJECT DIRECTORY' : 'EARTH ORBIT'}</span><h1>{view === 'catalog' ? 'Satellite catalog' : 'Global view'}<span>{view === 'catalog' ? filtered.length : '3D'}</span></h1></div><div className="scene-actions">
+        <div className="scene-header"><div><span className="eyebrow">{view === 'catalog' ? 'OBJECT DIRECTORY' : 'EARTH ORBIT'}</span><h1>{view === 'catalog' ? 'Satellite catalog' : 'Global view'}<span>{view === 'catalog' ? catalogData.page?.matching ?? '--' : '3D'}</span></h1></div><div className="scene-actions">
           <IconButton title="Open catalog" className="mobile-only" onClick={() => { setSidebarOpen(true); setInspectorOpen(false); }}><Menu size={17} /></IconButton>
           <button className="observer-chip" onClick={() => { setTab('passes'); setInspectorOpen(true); }}><MapPin size={13} /><span>{observer.name}</span><ChevronRight size={12} /></button>
           <IconButton title="Display settings" className="mobile-only" onClick={() => setSheet('settings')}><Settings2 size={16} /></IconButton>
           <IconButton title="Refresh catalog" onClick={refreshCatalog}><RefreshCw size={15} className={status?.updating ? 'spin' : ''} /></IconButton>
         </div></div>
         {view === 'mission' ? <>
-          <Globe clock={clock} snapshot={snapshot} reading={reading} playing={playing} revision={status?.revision} satellites={filtered} selected={selected} track={track} observer={observer} preferences={preferences} focusToken={focusToken} resetToken={resetToken} zoom={zoom} pickingLocation={pickingLocation} onSelect={id => { selectSatellite(id); setInspectorOpen(true); }} onPickLocation={(lat, lon) => { setObserver({ lat: Number(lat.toFixed(4)), lon: Number(lon.toFixed(4)), name: 'Globe location' }); setPickingLocation(false); setTab('passes'); setInspectorOpen(true); }} onFps={setFps} />
+          <Globe clock={clock} snapshot={snapshot} reading={reading} playing={playing} revision={status?.revision} satellites={globeSatellites} groupColors={GROUP_COLORS} selected={selected} track={track} observer={observer} preferences={preferences} focusToken={focusToken} resetToken={resetToken} zoom={zoom} pickingLocation={pickingLocation} onSelect={id => { selectSatellite(id); setInspectorOpen(true); }} onPickLocation={(lat, lon) => { setObserver({ lat: Number(lat.toFixed(4)), lon: Number(lon.toFixed(4)), name: 'Globe location' }); setPickingLocation(false); setTab('passes'); setInspectorOpen(true); }} onFps={setFps} />
           <div className="scene-corner top-left"><span className="tiny-label">PROPAGATION</span><div className="live-indicator"><span className={`status-dot ${!positionsValid ? 'amber' : ''}`} />{positionsValid ? playing ? 'Running' : 'Paused' : 'Synchronizing'}</div></div>
-          <div className="scene-corner top-right"><strong className="mono">{filtered.length.toString().padStart(3, '0')}</strong><span className="tiny-label">TRACKED OBJECTS</span></div>
+          <div className="scene-corner top-right"><strong className="mono">{catalogData.display?.displayed ?? '--'}</strong><span className="tiny-label">DISPLAYED / {catalogData.display?.matching ?? '--'} MATCHING</span>
+            {catalogData.display?.truncated && <span className="tiny-label amber-text">BUDGET LIMIT</span>}
+            {activeSatellite && displayReady && !catalogData.display?.satellites.some(row => row.satellite_id === selected) && <span className="tiny-label">+ SELECTED OBJECT</span>}</div>
           {pickingLocation && <div className="map-pick-banner"><MapPin size={15} />Select observer location<IconButton title="Cancel location selection" onClick={() => setPickingLocation(false)}><X size={14} /></IconButton></div>}
           {orbitalError && <div className="connection-banner" role="alert"><AlertTriangle size={15} />{orbitalError}</div>}
           {!positionsValid && !orbitalError && <div className="scene-loading"><Loading text="Synchronizing orbital buffer" /></div>}
-          <div className="scene-legend"><span><i style={{ background: GROUP_COLORS.stations }} />Stations</span><span><i style={{ background: GROUP_COLORS.visual }} />Bright objects</span><span><i style={{ background: GROUP_COLORS['gps-ops'] }} />GPS</span><span><i className="trail-line" />{track?.sunlit ? 'Sunlit orbit' : 'Selected orbit'}</span>{track?.sunlit && <span><i className="trail-line shadow-line" />Shadow</span>}</div>
+          <div className="scene-legend">{status?.groups.map(source => <span key={source.id}><i style={{ background: source.color }} />{source.name}</span>)}<span><i className="trail-line" />{track?.sunlit ? 'Sunlit orbit' : 'Selected orbit'}</span>{track?.sunlit && <span><i className="trail-line shadow-line" />Shadow</span>}</div>
           <div className="scene-toolbar"><IconButton title="Zoom in" onClick={() => setZoom(previous => ({ token: previous.token + 1, direction: 1 }))}><Plus size={18} /></IconButton><IconButton title="Zoom out" onClick={() => setZoom(previous => ({ token: previous.token + 1, direction: -1 }))}><Minus size={18} /></IconButton><span /><IconButton title="Reset camera" onClick={() => setResetToken(value => value + 1)}><RotateCcw size={16} /></IconButton><IconButton title="Locate selected satellite" disabled={!telemetry} onClick={() => setFocusToken(value => value + 1)}><Crosshair size={17} /></IconButton></div>
           <button className="mobile-object-summary" onClick={() => { setInspectorOpen(true); setSidebarOpen(false); }}><SatelliteIcon size={18} /><span><strong>{activeSatellite?.name || 'Selected object'}</strong><small>{telemetry ? `${telemetry.altitude.toFixed(1)} km` : 'Updating'}</small></span><ChevronRight size={16} /></button>
-        </> : <div className="catalog-directory"><div className="directory-summary"><span>{filtered.length} orbital objects</span><button className="secondary-button" onClick={() => downloadFile('orbital-catalog.json', JSON.stringify(filtered, null, 2))}><Download size={14} />Export catalog</button></div>
-          <div className="table-scroll"><table><thead><tr><th>Object</th><th>NORAD</th><th>Group</th><th>Inclination</th><th>Period</th><th><Star size={13} /></th></tr></thead><tbody>{filtered.map(sat => <tr key={sat.satellite_id} className={selected === sat.satellite_id ? 'selected' : ''}><td><button onClick={() => { selectSatellite(sat.satellite_id); setView('mission'); }}><span className="object-dot" style={{ background: GROUP_COLORS[sat.group] }} />{sat.name}<ArrowUpRight size={13} /></button></td><td className="mono">{sat.satellite_id}</td><td>{GROUP_NAMES[sat.group]}</td><td className="mono">{sat.inclination_deg.toFixed(1)}\u00b0</td><td className="mono">{sat.period_minutes.toFixed(1)} min</td><td><IconButton title={`Toggle watchlist: ${sat.name}`} onClick={() => toggleFavorite(sat.satellite_id)}><Star size={13} fill={favorites.includes(sat.satellite_id) ? 'currentColor' : 'none'} /></IconButton></td></tr>)}</tbody></table></div>
-          {!filtered.length && <div className="empty-state">No matching objects</div>}</div>}
+        </> : <div className="catalog-directory"><div className="directory-summary"><span>{catalogData.page?.matching ?? '--'} matching / {status?.count ?? '--'} total</span><button className="secondary-button" disabled={exportBusy || !catalogData.page} onClick={exportCatalog}><Download size={14} />{exportBusy ? 'Exporting' : 'Export catalog'}</button></div>
+          {exportError && <div className="notice error-notice" role="alert">{exportError}</div>}
+          <CatalogResults table rows={filtered} page={catalogData.page} selected={selected} favorites={favorites} names={GROUP_NAMES} colors={GROUP_COLORS} onSelect={id => { selectSatellite(id); setView('mission'); }} onFavorite={toggleFavorite} />
+          <CatalogPagination page={catalogData.page} busy={catalogData.busy} previous={catalogData.previous} next={catalogData.next} hasPrevious={catalogData.hasPrevious} />
+          {!catalogData.busy && catalogData.page?.matching === 0 && <div className="empty-state">No matching objects</div>}</div>}
       </main>
       <aside className={`object-inspector ${inspectorOpen ? 'mobile-open' : ''}`} data-reading-utc={reading?.timestamp || ''} data-reading-id={reading?.satellite_id || ''} data-reading-revision={reading?.revision || ''}>{inspector}</aside>
     </div>
@@ -420,10 +463,11 @@ export function App() {
       <div className="timeline-scrubber"><input type="range" aria-label="Simulation time" min={0} max={86399} step={1} value={Math.floor((now - dayStart) / 1000)} onChange={event => seek(dayStart + Number(event.target.value) * 1000)} style={{ '--progress': `${((now - dayStart) / 86400000) * 100}%` } as React.CSSProperties} /><div className="timeline-ticks">{['00:00', '06:00', '12:00', '18:00', '24:00'].map(label => <span key={label}>{label}</span>)}</div></div>
       <div className="timeline-actions"><label className="date-control" title="Set UTC simulation date and time"><input type="datetime-local" aria-label="UTC simulation date and time" value={iso(now).slice(0, 16)} onChange={event => { if (event.target.value) seek(Date.parse(`${event.target.value}Z`)); }} /></label><button className="secondary-button replay-button" onClick={replay}><RotateCcw size={13} />Replay</button><button className={`live-button ${live ? 'active' : ''}`} onClick={goLive} aria-pressed={live}><Radio size={14} />Live</button></div>
     </section>
-    <footer className="status-bar"><div><span className={`status-dot ${connectionError || !status ? 'amber' : ''}`} /><span>{connectionError ? 'Connection interrupted' : status ? 'Orbital engine ready' : 'Connecting to engine'}</span><span className="status-divider" /><span>{satellites.length} catalog objects</span>{snapshot?.errors.length ? <span className="amber-text">{snapshot.errors.length} propagation errors</span> : null}</div><div><span className="mono">{view === 'mission' && fps ? fps : '--'} FPS</span><span className="status-divider" /><span>SGP4 / WGS84</span><button onClick={() => setSheet('data')}>Data & credits<ArrowUpRight size={11} /></button></div></footer>
+    <footer className="status-bar"><div><span className={`status-dot ${connectionError || !status ? 'amber' : ''}`} /><span>{connectionError ? 'Connection interrupted' : status ? 'Orbital engine ready' : 'Connecting to engine'}</span><span className="status-divider" /><span>{status?.count ?? '--'} catalog objects</span>{snapshot?.errors.length ? <span className="amber-text">{snapshot.errors.length} propagation errors</span> : null}</div><div><span className="mono">{view === 'mission' && fps ? fps : '--'} FPS</span><span className="status-divider" /><span>SGP4 / WGS84</span><button onClick={() => setSheet('data')}>Data & credits<ArrowUpRight size={11} /></button></div></footer>
     {sheet && <div className="modal-backdrop" onClick={() => setSheet('')}><section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={event => event.stopPropagation()}><div className="dialog-heading"><h2 id="dialog-title">{sheet === 'settings' ? 'Display settings' : 'Data & credits'}</h2><IconButton title="Close dialog" onClick={() => setSheet('')}><X size={19} /></IconButton></div>
-      {sheet === 'settings' ? <div className="dialog-body">{[['grid', 'Geographic grid'], ['lighting', 'Day / night lighting'], ['trail', 'Selected orbital track']].map(([key, name]) => <label className="setting-row" key={key}><span>{name}</span><input type="checkbox" checked={preferences[key as keyof Preferences] as boolean} onChange={event => setPreferences(previous => ({ ...previous, [key]: event.target.checked }))} /></label>)}<label className="setting-row"><span>Rendering quality</span><select value={preferences.quality} onChange={event => setPreferences(previous => ({ ...previous, quality: event.target.value }))}><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label></div>
-      : <div className="dialog-body"><div className="source-heading"><span className="status-dot amber" /><strong>{status?.mode === 'snapshot' ? 'Bundled CelesTrak snapshot' : status?.mode === 'custom' ? 'Local TLE catalog' : 'Cached CelesTrak catalog'}</strong></div>
+      {sheet === 'settings' ? <div className="dialog-body">{[['grid', 'Geographic grid'], ['lighting', 'Day / night lighting'], ['trail', 'Selected orbital track']].map(([key, name]) => <label className="setting-row" key={key}><span>{name}</span><input type="checkbox" checked={preferences[key as keyof Preferences] as boolean} onChange={event => setPreferences(previous => ({ ...previous, [key]: event.target.checked }))} /></label>)}<label className="setting-row"><span>Rendering quality</span><select value={preferences.quality} onChange={event => setPreferences(previous => ({ ...previous, quality: event.target.value }))}><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
+        <label className="setting-row"><span>Globe object budget</span><select aria-label="Globe object budget" value={displayBudget} onChange={event => setDisplayBudget(Number(event.target.value))}>{[100, 500, 1000, 2000, 5000, 10000].map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label></div>
+      : <div className="dialog-body"><div className="source-heading"><span className="status-dot amber" /><strong>{status?.mode === 'snapshot' ? 'Bundled orbital data' : status?.mode === 'custom' ? 'Local TLE catalog' : 'Cached orbital catalog'}</strong></div>
         {status?.groups.map(source => <div className="source-row" key={source.id}><span>{source.name}</span><span>{utcDate(source.fetched_at)}<small>{utcTime(source.fetched_at)} UTC</small></span></div>)}
         {status?.next_refresh_utc && <div className="source-row"><span>Next refresh eligible</span><span>{utcDate(status.next_refresh_utc)}<small>{utcTime(status.next_refresh_utc)} UTC</small></span></div>}
         <p>{status?.offline ? 'Offline mode is enabled.' : 'GP downloads are cached for two hours.'} Element age is reported for each object.</p>{status?.last_error && <div className="notice">Upstream refresh unavailable. Retaining cached elements.</div>}

@@ -6,7 +6,6 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { MutableRefObject } from 'react';
 import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } from './types';
-import { GROUP_COLORS } from './utils';
 import { exactAtClock, objectBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 
 const EARTH_RADIUS = 6378.137;
@@ -18,6 +17,7 @@ const surfaceVector = (lat: number, lon: number) => {
 
 type Props = {
   clock: MutableRefObject<number>; snapshot: Snapshot | null; satellites: Satellite[];
+  groupColors: Record<string, string>;
   reading: ExactReading | null; playing: boolean; revision?: string;
   selected: string; track: Track | null; observer: Observer; preferences: Preferences;
   focusToken: number; resetToken: number; zoom: { token: number; direction: number };
@@ -161,6 +161,7 @@ export function Globe(props: Props) {
     let sampleIndices: number[] = [];
     let previousSnapshot: Snapshot | null = null;
     let previousSatellites: Satellite[] | null = null;
+    let previousColors: Record<string, string> | null = null;
     let previousTrack: Track | null = null;
     let lastFocus = 0, lastReset = 0, lastZoom = 0;
     let lastQuality = '';
@@ -232,8 +233,9 @@ export function Globe(props: Props) {
       grid.visible = current.preferences.grid;
       earthMaterial.uniforms.lighting.value = current.preferences.lighting ? 1 : 0;
       const snapshot = current.snapshot;
-      if (snapshot !== previousSnapshot || current.satellites !== previousSatellites) {
+      if (snapshot !== previousSnapshot || current.satellites !== previousSatellites || current.groupColors !== previousColors) {
         previousSnapshot = snapshot; previousSatellites = current.satellites;
+        previousColors = current.groupColors;
         const visible = new Map(current.satellites.map(sat => [sat.satellite_id, sat]));
         activePoints = snapshot?.objects.filter(item => visible.has(item.satellite_id)) || [];
         const positions = new Float32Array(activePoints.length * 3);
@@ -248,7 +250,7 @@ export function Globe(props: Props) {
           starts[index] = item.offsets_seconds?.[0] || 0;
           ends[index] = item.offsets_seconds?.[1] || 1;
           indices[index] = index;
-          const color = new THREE.Color(GROUP_COLORS[visible.get(item.satellite_id)!.group] || '#a8c5ed');
+          const color = new THREE.Color(current.groupColors[visible.get(item.satellite_id)!.group] || '#a8c5ed');
           colors.set(color.toArray(), index * 3);
         });
         pointGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));

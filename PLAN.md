@@ -1,5 +1,9 @@
 # Orbital Command Center: version 1
 
+This document records the roadmap and design goals. For the current implementation,
+use the [documentation index](docs/README.md), [architecture](docs/architecture.md),
+and [API reference](docs/api.md).
+
 ## Implementation status
 
 Core implementation is present: React/TypeScript and Three.js globe, search,
@@ -15,12 +19,18 @@ modes, observer elevation, darkness controls, globe illumination coloring, and
 calendar exports use these results. Brightness and weather remain optional future
 plugin integrations described in AGENTS.md.
 
-The curated bundled catalog contains 207 real objects. Backend tests, TypeScript
+Exact inspector readings, adaptive position buffers, and bounded large-catalog
+batching are implemented. A validated source registry now controls ingestion,
+bundle files, labels, and colors. Provider adapters are separate from propagation.
+Local opt-in bundle publication validates, stages, and backs up repository data.
+
+The curated bundled catalog contains real objects; acquisition dates and counts
+are in `backend/data/manifest.json`. Backend tests, TypeScript
 checking, and a production bundle have passed. Desktop/mobile browser QA is supplied
-in `scripts/browser-check.mjs` but could not run in the implementation environment,
-which blocks local listening sockets and browser launch. The user has verified the
-base interface in a browser; the new forecast controls still need browser QA in an
-environment that allows Chromium launch. A 10,000-object benchmark and optional assistant UI are
+in `scripts/browser-check.mjs`; Chromium launch was blocked in the implementation
+environment. The user has verified the base interface in a browser; newer workflows
+still need full browser QA in an environment that permits Chromium launch.
+A 10,000-object benchmark and optional assistant UI are
 still future work; AI is not a core release dependency.
 
 ## Product boundary
@@ -50,7 +60,7 @@ React + TypeScript + esbuild
   search + observer + pass panel -> FastAPI
 
 FastAPI / Python
-  catalog loader -> SQLite metadata + versioned raw element files
+  source registry -> provider adapters -> SQLite raw snapshots + bundled OMM files
   Skyfield / SGP4 -> positions, sampled tracks, geometric passes
   scheduled ingestion -> CelesTrak OMM JSON + legacy TLE import
 
@@ -59,8 +69,9 @@ Optional assistant (installed and configured separately)
 ```
 
 Esbuild is sufficient for this client-side tool. Add Next.js only if server-rendered
-pages become a product requirement. SQLite handles catalog IDs, names, aliases,
-groups, epochs, and cache metadata. A vector database adds little to orbital
+pages become a product requirement. SQLite stores raw OMM snapshots and acquisition/
+attempt times; catalog search scans in-memory satellite metadata. Aliases and indexed
+search are not implemented. A vector database adds little to orbital
 lookup; defer semantic document retrieval until there is a document corpus.
 
 ### Rendering and time contract
@@ -75,7 +86,7 @@ Implemented exact inspector readings and adaptive buffers:
 - Cancellable single-flight requests, generation guards, and revision checks prevent stale responses from replacing current state.
 - Regression coverage includes dense LEO/MEO/eccentric SGP4 comparisons, forecast consistency, delayed selection/seek/pause responses, observer changes, and 60x prefetch.
 
-Original rendering baseline:
+Rendering principles:
 
 - Python owns propagation; never derive orbital coordinates from generated text.
 - Every result includes UTC, element epoch, source, frame, units, and data age.
@@ -83,9 +94,9 @@ Original rendering baseline:
   `(x, y, z)` to Three.js `(x, z, -y)`, consistently for tracks and markers.
   Normalize kilometers by a declared Earth radius; retain WGS84 for calculations.
   Verify texture longitude alignment with known geographic landmarks.
-- A batch endpoint produces two bracketing position snapshots every few seconds.
-  Interpolate on the GPU for visual motion; exact inspection and passes use Python.
-  On seeks or clock-rate changes, fetch fresh brackets before displaying motion.
+- Adaptive buffers provide per-object samples with coherent UTC coverage and revision.
+  Interpolate bracketing samples on the GPU; exact inspection and passes use Python.
+  The legacy two-point API remains available but is not the UI's sampling mode.
 - Use a single `THREE.Points` buffer for the catalog. Use a separate selected
   marker and one track, capped at a few hundred samples. Never render every orbit.
 - Version snapshots by catalog revision, UTC, and frame. Omit failed propagations
@@ -108,11 +119,9 @@ Browser verification and performance measurements remain part of step 4.
 
 ### API expansion after the starter
 
-Keep the implemented catalog, position, and pass routes. Add:
-
-- `GET /api/catalog?group=...&query=...` for indexed search and aliases.
-- `POST /api/positions` for bounded batch snapshots and per-object failures.
-- `GET /api/satellites/{id}/track` for bounded samples with UTC and frame.
+Catalog search, bounded position buffers, selected tracks, and source/bundle routes
+are implemented; see the [API guide](docs/api.md). Future work can add indexed search,
+aliases, and shared propagation caching where measured load warrants them.
 The optional assistant can extend its existing chat route with:
 
 - `POST /api/chat/stream` using fetch streaming with SSE framing. Emit `tool_start`,

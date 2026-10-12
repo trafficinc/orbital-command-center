@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "satellite_id": "25544",
+      "object_type": "payload",
+      "purposes": ["science", "crewed_station"],
+      "source": {
+        "name": "NASA: From Outpost to Orbiting Laboratory",
+        "url": "https://www.nasa.gov/missions/station/iss-research/from-outpost-to-orbiting-laboratory/"
+      },
+      "classified_at": "2026-10-12"
+    },
+    {
+      "satellite_id": "20580",
+      "object_type": "payload",
+      "purposes": ["science"],
+      "source": {
+        "name": "NASA: About Hubble",
+        "url": "https://science.nasa.gov/mission/hubble/overview/about-hubble/"
+      },
+      "classified_at": "2026-10-12"
+    }
+  ]
+}

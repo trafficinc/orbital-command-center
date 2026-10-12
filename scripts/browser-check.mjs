@@ -139,6 +139,7 @@ try {
   for (const width of [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const base = await (await page.request.get(`${url}/api/status`)).json();
+    base.groups = base.groups.map((source, index) => index ? source : { ...source, name: 'Fixture fleet', color: '#ff6688' });
     let requests = 0, savingUntil = 0;
     const state = () => ({ ...base, bundle: { enabled: true, token: 'browser-fixture',
       updating: Date.now() < savingUntil, last_error: null,
@@ -152,6 +153,10 @@ try {
     });
     await page.goto(url);
     await page.waitForSelector('.globe-stage[data-assets-loaded="true"]');
+    const fleet = page.locator('.scene-legend').getByText('Fixture fleet', { exact: true });
+    await fleet.waitFor();
+    assert.equal(await fleet.locator('i').evaluate(element => element.style.backgroundColor), 'rgb(255, 102, 136)',
+      'Source labels and colors must come from API configuration');
     await page.getByRole('button', { name: 'Data & credits', exact: true }).click();
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Update bundled data', exact: true }).click();

@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 from urllib.parse import urlsplit
 
 from backend.catalog import CatalogService
-from backend.models import PassRequest, PositionQuery, SnapshotArgs
+from backend.models import PassRequest, PositionQuery, SnapshotArgs, CatalogQuery, DisplayQuery
+from backend.catalog_index import CatalogChanged
 
 
 @asynccontextmanager
@@ -50,6 +51,11 @@ def satellites():
 @app.get("/api/status")
 def status():
     return service().status()
+
+
+@app.get("/api/sources")
+def sources():
+    return {"sources": service().status()["sources"]}
 
 
 @app.post("/api/catalog/refresh")
@@ -89,20 +95,38 @@ def update_bundle(request: Request, background: BackgroundTasks):
 
 
 @app.get("/api/catalog")
-def search_catalog(query: str = Query(default="", max_length=100), group: str | None = None):
-    current = catalog()
-    matches = current.list_satellites()
-    if group:
-        matches = [sat for sat in matches if sat["group"] == group]
-    if query:
-        needle = query.casefold()
-        matches = [sat for sat in matches if needle in sat["name"].casefold() or needle in sat["satellite_id"]]
-    return {"revision": current.revision, "satellites": matches}
+def search_catalog(query: str = Query(default="", max_length=100), group: str | None = None,
+                   limit: int = Query(default=200, ge=1, le=500), cursor: str | None = Query(default=None, max_length=2048)):
+    return catalog_query(CatalogQuery(query=query, sources=[group] if group else [], limit=limit, cursor=cursor))
+
+
+def catalog_query(request, display=False):
+    try:
+        return service().search(request, display)
+    except CatalogChanged as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/catalog/search")
+def filtered_catalog(request: CatalogQuery):
+    return catalog_query(request)
+
+
+@app.post("/api/catalog/display")
+def display_catalog(request: DisplayQuery):
+    return catalog_query(request, True)
+
+
+@app.get("/api/catalog/{satellite_id}")
+def catalog_object(satellite_id: str):
+    return orbital_call(service().satellite, {"satellite_id": satellite_id})
 
 
 @app.post("/api/positions")
 def snapshots(request: SnapshotArgs):
-    return orbital_call(catalog().snapshots, request.model_dump())
+    return orbital_call(service().positions, {"args": request.model_dump()})
 
 
 @app.get("/api/satellites/{satellite_id}/track")

@@ -1,9 +1,9 @@
-import hashlib
 import json
 import os
 import secrets
 import sqlite3
 import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,9 +11,12 @@ from pathlib import Path
 import httpx
 
 from backend.orbits import OrbitCatalog
-from backend.bundle import BUNDLE_FILES, write_bundle
+from backend.bundle import write_bundle
+from backend.sources import catalog_revision, load_sources
+from backend.providers import PROVIDERS, validate_omm_payload
+from backend.classifications import Classification, ClassificationBundle, load_classifications, merge_classifications
+from backend.catalog_index import CatalogIndex
 
-GROUPS = {"stations": "Space stations", "visual": "Bright objects", "gps-ops": "GPS constellation"}
 DATA = Path(__file__).parent / "data"
 REFRESH_SECONDS = 7200
 
@@ -25,6 +28,8 @@ def utcnow():
 class CatalogService:
     def __init__(self, cache_path=None, data_path=None):
         self.data_path = Path(data_path or DATA)
+        self.source_registry = load_sources(self.data_path / "sources.json")
+        self.sources = {source.id: source for source in self.source_registry if source.enabled}
         self.path = Path(cache_path or os.getenv("ORBIT_CACHE_PATH", str(DATA.parent / ".cache" / "catalog.sqlite3")))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -44,17 +49,39 @@ class CatalogService:
         self.downloaded = {}
         self.origins = {}
         self.attempts = {}
+        self.position_cache = OrderedDict()
+        self.position_cache_bytes = 0
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS snapshots (group_name TEXT, fetched_at TEXT, payload TEXT, PRIMARY KEY(group_name, fetched_at))")
             db.execute("CREATE TABLE IF NOT EXISTS attempts (group_name TEXT PRIMARY KEY, attempted_at TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS classification_assertions (dataset TEXT, satellite_id TEXT, payload TEXT, PRIMARY KEY(dataset, satellite_id))")
+        self.index = CatalogIndex(self.connect)
+        self.curated_classifications = load_classifications(self.data_path / "classifications.json")
         manifest = json.loads((self.data_path / "manifest.json").read_text())
         self.bundle_manifest = manifest
-        for group in GROUPS:
+        for group, source in self.sources.items():
+            bundle_path = self.data_path / source.bundle_file
+            if not bundle_path.is_file() or bundle_path.is_symlink():
+                raise ValueError(f"Enabled source '{group}' needs a regular bundled file: {bundle_path}. Supply initial OMM data before starting.")
+            try:
+                bundle_records = validate_omm_payload(json.loads(bundle_path.read_text()))
+                OrbitCatalog.from_omm({group: bundle_records}, "validation", "bundled_omm")
+            except (ValueError, KeyError, TypeError, OverflowError) as error:
+                raise ValueError(f"Invalid bundled OMM data for enabled source '{group}': {error}") from error
+            provenance = manifest.get("providers", {}).get(group)
+            if provenance and (provenance["provider"] != source.provider or provenance["group"] != source.group):
+                raise ValueError(f"Bundled provenance does not match source '{group}'; supply matching initial data and manifest metadata")
+            acquired = manifest.get("downloads", {}).get(group)
+            if not acquired:
+                raise ValueError(f"Missing acquisition date in manifest.json for enabled source '{group}'")
+            date = datetime.fromisoformat(acquired.replace("Z", "+00:00"))
+            if date.tzinfo is None:
+                raise ValueError(f"Acquisition date for '{group}' must include a timezone")
             with self.connect() as db:
-                row = db.execute("SELECT fetched_at, payload FROM snapshots WHERE group_name=? ORDER BY fetched_at DESC LIMIT 1", (group,)).fetchone()
-                attempt = db.execute("SELECT attempted_at FROM attempts WHERE group_name=?", (group,)).fetchone()
-            self.records[group] = json.loads(row[1]) if row else json.loads((self.data_path / BUNDLE_FILES[group]).read_text())
-            self.downloaded[group] = row[0] if row else manifest.get("downloads", {}).get(group, manifest["downloaded_at"])
+                row = db.execute("SELECT fetched_at, payload FROM snapshots WHERE group_name=? ORDER BY fetched_at DESC LIMIT 1", (source.cache_key,)).fetchone()
+                attempt = db.execute("SELECT attempted_at FROM attempts WHERE group_name=?", (source.cache_key,)).fetchone()
+            self.records[group] = json.loads(row[1]) if row else bundle_records
+            self.downloaded[group] = row[0] if row else acquired
             self.origins[group] = "cache" if row else "bundled"
             self.attempts[group] = attempt[0] if attempt else self.downloaded[group]
         self.rebuild()
@@ -71,26 +98,80 @@ class CatalogService:
     def rebuild(self):
         if self.custom:
             self.catalog = OrbitCatalog(Path(self.custom))
-            return
-        revision = hashlib.sha256(json.dumps(self.records, sort_keys=True).encode()).hexdigest()[:16]
-        source = "bundled_omm" if all(value == "bundled" for value in self.origins.values()) else "celestrak_omm"
-        self.catalog = OrbitCatalog.from_omm(self.records, revision, source)
+        else:
+            revision = catalog_revision(self.records, self.source_registry)
+            metadata = {group: {"provider": source.provider, "source_id": group, "fetched_at": self.downloaded[group],
+                            "source": "bundled_omm" if self.origins[group] == "bundled" else f"{source.provider}_omm"}
+                    for group, source in self.sources.items()}
+            self.catalog = OrbitCatalog.from_omm(self.records, revision, "omm", metadata)
+        assertions = list(self.curated_classifications)
+        if not self.custom:
+            with self.connect() as db:
+                for source in self.sources.values():
+                    assertions.extend(Classification.model_validate_json(row[0]) for row in db.execute(
+                        "SELECT payload FROM classification_assertions WHERE dataset=? ORDER BY satellite_id", (source.cache_key,)))
+        classifications, classification_revision = merge_classifications(assertions)
+        memberships = {key: [] for key in self.catalog.satellites}
+        if self.custom:
+            memberships = {key: ["custom"] for key in memberships}
+        else:
+            for group, records in self.records.items():
+                for record in records:
+                    key = str(record["NORAD_CAT_ID"])
+                    if group not in memberships[key]:
+                        memberships[key].append(group)
+        self.index.replace(self.catalog.list_satellites(), memberships, classifications, self.catalog.revision, classification_revision)
+        self.position_cache.clear()
+        self.position_cache_bytes = 0
+
+    def search(self, request, display=False):
+        with self.lock:
+            result = self.index.search(request, self.catalog.revision, request.budget if display else request.limit,
+                                       None if display else request.cursor, request.catalog_revision)
+            if display:
+                result.update(displayed=len(result["satellites"]), truncated=result["matching"] > len(result["satellites"]))
+                result.pop("next_cursor")
+            return result
+
+    def satellite(self, satellite_id):
+        with self.lock:
+            return {"revision": self.catalog.revision, "catalog_revision": self.index.revision,
+                    "satellite": self.index.get(satellite_id)}
+
+    def positions(self, args):
+        with self.lock:
+            current = self.catalog
+            key = (current.revision, json.dumps(args, sort_keys=True, default=str))
+            if key in self.position_cache:
+                self.position_cache.move_to_end(key)
+                return self.position_cache[key][0]
+        result = current.snapshots(**args)
+        size = len(json.dumps(result))
+        with self.lock:
+            if current is self.catalog and size <= 32 * 1024 * 1024 and key not in self.position_cache:
+                self.position_cache[key] = (result, size)
+                self.position_cache_bytes += size
+                while len(self.position_cache) > 16 or self.position_cache_bytes > 32 * 1024 * 1024:
+                    self.position_cache_bytes -= self.position_cache.popitem(last=False)[1][1]
+        return result
 
     def status(self):
         with self.lock:
-            groups = [{"id": group, "name": label, "fetched_at": self.downloaded[group],
-                       "origin": self.origins[group]} for group, label in GROUPS.items()]
+            groups = [{**source.model_dump(), "fetched_at": self.downloaded[group],
+                       "origin": self.origins[group]} for group, source in self.sources.items()]
             if self.custom:
-                groups = [{"id": "custom", "name": "Local TLE file", "origin": "local",
+                groups = [{"id": "custom", "name": "Local TLE file", "color": "#a8c5ed", "origin": "local",
                            "fetched_at": datetime.fromtimestamp(Path(self.custom).stat().st_mtime, timezone.utc).isoformat()}]
             return {
                 "mode": "custom" if self.custom else "snapshot" if all(v == "bundled" for v in self.origins.values()) else "cached",
                 "offline": self.offline, "updating": self.updating,
                 "last_error": self.last_error, "revision": self.catalog.revision,
+                "catalog_revision": self.index.revision,
                 "count": len(self.catalog.satellites),
                 "recommended_time": self.catalog.recommended_time().isoformat(),
                 "server_time": utcnow().isoformat(),
                 "groups": groups,
+                "sources": [source.model_dump() for source in self.source_registry],
                 "next_refresh_utc": None if self.custom or self.offline else min(
                     datetime.fromisoformat(value.replace("Z", "+00:00")) + timedelta(seconds=REFRESH_SECONDS)
                     for value in self.attempts.values()).isoformat(),
@@ -137,7 +218,8 @@ class CatalogService:
                 self.updating = True
             errors = []
             attempted = False
-            for group in (() if self.offline else GROUPS):
+            for group in (() if self.offline else self.sources):
+                source = self.sources[group]
                 now = utcnow()
                 previous = datetime.fromisoformat(self.attempts[group].replace("Z", "+00:00"))
                 if (now - previous).total_seconds() < REFRESH_SECONDS:
@@ -145,37 +227,36 @@ class CatalogService:
                 attempted = True
                 attempt = now.isoformat()
                 with self.connect() as db:
-                    db.execute("INSERT OR REPLACE INTO attempts VALUES (?, ?)", (group, attempt))
+                    db.execute("INSERT OR REPLACE INTO attempts VALUES (?, ?)", (source.cache_key, attempt))
                 self.attempts[group] = attempt
                 try:
-                    response = httpx.get("https://celestrak.org/NORAD/elements/gp.php",
-                                         params={"GROUP": group, "FORMAT": "json"},
-                                         headers={"User-Agent": "OrbitalCommandCenter/0.1 (cached GP client)"},
-                                         timeout=12, follow_redirects=True)
-                    response.raise_for_status()
-                    if len(response.content) > 10_000_000:
-                        raise ValueError("Upstream catalog exceeds size limit")
-                    records = response.json()
-                    if not isinstance(records, list) or not records or len(records) > 20000:
-                        raise ValueError("Invalid upstream catalog")
-                    OrbitCatalog.from_omm({group: records}, "validation", "celestrak_omm")
+                    records = validate_omm_payload(PROVIDERS[source.provider].fetch(source))
+                    OrbitCatalog.from_omm({group: records}, "validation", f"{source.provider}_omm")
+                    classify = getattr(PROVIDERS[source.provider], "classifications", None)
+                    assertions = ClassificationBundle(version=1, records=classify(source)).records if classify else None
+                    if assertions is not None and len({row.satellite_id for row in assertions}) != len(assertions):
+                        raise ValueError("A provider may supply one classification assertion per satellite")
                     with self.connect() as db:
-                        db.execute("INSERT OR REPLACE INTO snapshots VALUES (?, ?, ?)", (group, attempt, json.dumps(records)))
-                        db.execute("DELETE FROM snapshots WHERE group_name=? AND fetched_at NOT IN (SELECT fetched_at FROM snapshots WHERE group_name=? ORDER BY fetched_at DESC LIMIT 3)", (group, group))
+                        if assertions is not None:
+                            db.execute("DELETE FROM classification_assertions WHERE dataset=?", (source.cache_key,))
+                            db.executemany("INSERT INTO classification_assertions VALUES (?, ?, ?)",
+                                           [(source.cache_key, row.satellite_id, row.model_dump_json()) for row in assertions])
+                        db.execute("INSERT OR REPLACE INTO snapshots VALUES (?, ?, ?)", (source.cache_key, attempt, json.dumps(records)))
+                        db.execute("DELETE FROM snapshots WHERE group_name=? AND fetched_at NOT IN (SELECT fetched_at FROM snapshots WHERE group_name=? ORDER BY fetched_at DESC LIMIT 3)", (source.cache_key, source.cache_key))
                     with self.lock:
                         self.records[group] = records
                         self.downloaded[group] = attempt
                         self.origins[group] = "cache"
                         self.rebuild()
                 except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
-                    errors.append(f"{GROUPS[group]}: {type(error).__name__}")
+                    errors.append(f"{source.name}: {type(error).__name__}")
             with self.lock:
                 if attempted:
                     self.last_error = "; ".join(errors) if errors else None
                 if bundle_update:
                     if not self.offline and self.last_error:
                         raise RuntimeError("Upstream refresh failed. Bundled files were not changed.")
-                    self.bundle_manifest = write_bundle(self.data_path, self.records, self.downloaded, utcnow())
+                    self.bundle_manifest = write_bundle(self.data_path, self.records, self.downloaded, utcnow(), self.source_registry)
         finally:
             with self.lock:
                 self.updating = False

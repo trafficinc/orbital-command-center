@@ -1,11 +1,5 @@
 import type { Satellite } from './types';
 
-export const GROUP_NAMES: Record<string, string> = {
-  stations: 'Space stations', visual: 'Bright objects', 'gps-ops': 'GPS constellation', custom: 'Custom catalog',
-};
-export const GROUP_COLORS: Record<string, string> = {
-  stations: '#57e0d0', visual: '#a8c5ed', 'gps-ops': '#e8b76a', custom: '#a8c5ed',
-};
 export const PRESETS = [
   { name: 'New York', lat: 40.7128, lon: -74.006 },
   { name: 'London', lat: 51.5074, lon: -0.1278 },
@@ -35,7 +29,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...init.headers } });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(typeof body.detail === 'string' ? body.detail : `Request failed (${response.status})`);
+    const validation = Array.isArray(body.detail) ? body.detail.map((item: { msg?: string }) => item.msg || '').filter(Boolean).join('; ') : '';
+    throw new Error(typeof body.detail === 'string' ? body.detail : validation || `Request failed (${response.status})`);
   }
   return response.json();
 }

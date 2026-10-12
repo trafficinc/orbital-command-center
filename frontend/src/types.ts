@@ -5,6 +5,12 @@ export type Satellite = {
   element_epoch: string;
   inclination_deg: number;
   period_minutes: number;
+  source_ids?: string[];
+  object_type?: string;
+  purposes?: string[];
+  classification_conflict?: boolean;
+  classification_sources?: { satellite_id: string; object_type: string; purposes: string[];
+    source: { name: string; url: string }; classified_at: string }[];
 };
 
 export type SnapshotObject = {
@@ -64,13 +70,24 @@ export type CatalogStatus = {
   last_error: string | null;
   revision: string;
   count: number;
+  catalog_revision: string;
   recommended_time: string;
   server_time: string;
   next_refresh_utc: string | null;
-  groups: { id: string; name: string; fetched_at: string; origin: string }[];
+  groups: { id: string; name: string; color: string; fetched_at: string; origin: string }[];
+  sources: { id: string; name: string; color: string; provider: string; group: string; bundle_file: string; enabled: boolean }[];
   bundle?: { enabled: boolean; token: string | null; updating: boolean; last_error: string | null;
     updated_at: string | null; downloaded_at: string; downloads: Record<string, string>; revision: string | null };
 };
+
+export type CatalogFilterState = {
+  sources: string[]; object_types: string[]; purposes: string[];
+  inclination_min: string; inclination_max: string; period_min: string; period_max: string; max_age_days: string;
+  sort: string; direction: string;
+};
+export type CatalogPage = { revision: string; catalog_revision: string; as_of: string; total: number;
+  matching: number; offset: number; next_cursor: string | null; satellites: Satellite[] };
+export type CatalogDisplay = Omit<CatalogPage, 'next_cursor'> & { displayed: number; truncated: boolean };
 export type SkySample = {
   timestamp: string;
   elevation_deg: number;

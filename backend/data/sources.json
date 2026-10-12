@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "stations",
+      "name": "Space stations",
+      "color": "#57e0d0",
+      "provider": "celestrak",
+      "group": "stations",
+      "bundle_file": "stations.json",
+      "enabled": true
+    },
+    {
+      "id": "visual",
+      "name": "Bright objects",
+      "color": "#a8c5ed",
+      "provider": "celestrak",
+      "group": "visual",
+      "bundle_file": "visual.json",
+      "enabled": true
+    },
+    {
+      "id": "gps-ops",
+      "name": "GPS constellation",
+      "color": "#e8b76a",
+      "provider": "celestrak",
+      "group": "gps-ops",
+      "bundle_file": "gps.json",
+      "enabled": true
+    }
+  ]
+}

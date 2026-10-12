@@ -10,7 +10,8 @@
     "test:browser": "node scripts/browser-check.mjs",
     "test:forecast": "node scripts/test-forecast.mjs",
     "test:orbital": "node scripts/test-orbital.mjs",
-    "test:bundle": "node scripts/test-bundle.mjs"
+    "test:bundle": "node scripts/test-bundle.mjs",
+    "test:sources": "node scripts/test-sources.mjs"
   },
   "dependencies": {
     "lucide-react": "0.468.0",

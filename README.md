@@ -4,6 +4,20 @@ A Three.js satellite tracker with a Python orbital engine. Explore Earth-orbitin
 objects, inspect telemetry, scrub UTC time, and predict viewing opportunities over a
 location. The complete tracking workflow runs without AI packages or API keys.
 
+## Documentation
+
+Start with the [documentation index](docs/README.md), or go directly to:
+
+- [User guide](docs/user-guide.md): tracking, playback, observer settings, forecasts, and exports.
+- [How it works](docs/architecture.md): data flow, SGP4, coordinate frames, interpolation, and exact readings.
+- [Data sources](docs/data-sources.md): add/disable sources, provider adapters, cache behavior, and bundled releases.
+- [API reference](docs/api.md): requests, response contracts, limits, and errors.
+- [Operations](docs/operations.md): environment variables, offline mode, security, ports, and troubleshooting.
+- [Development](docs/development.md): code layout, tests, browser QA, and extension boundaries.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution expectations. [PLAN.md](PLAN.md)
+tracks the roadmap; the guides above describe the current implementation.
+
 ## Quick start
 
 Requires Node.js 22+ and Python 3.12+.
@@ -35,11 +49,11 @@ different Python executable. On Windows, set it to `.venv/Scripts/python.exe`.
 
 ## Data and offline operation
 
-The repository includes CelesTrak OMM snapshots downloaded on October 11, 2026:
-space stations, bright objects, and operational GPS satellites. They contain 207
-unique catalog IDs, including objects attached to space stations. No synthetic
-satellites are added. The snapshot manifest records acquisition time separately
-from each object's element epoch.
+The repository includes real CelesTrak OMM snapshots for space stations, bright
+objects, and operational GPS satellites, including objects attached to stations.
+No synthetic production satellites are added. `backend/data/manifest.json` records
+acquisition dates and counts for the shipped data, separately from each object's
+element epoch. These values change when maintainers publish a new bundle.
 
 The backend refreshes these groups in a background thread when eligible, at most
 once per two-hour interval, including failed attempts. SQLite preserves the latest
@@ -60,6 +74,10 @@ Set `TLE_PATH` to import a local fixed-width 2-line or named 3-line catalog, the
 restart the server. The historical `backend/data/demo.tle` remains a January 2014
 reference fixture used by tests; it is not the default catalog.
 
+Environment variables must be exported in the launching shell. The backend does
+not automatically load `.env`; `backend/.env.example` is a reference. See
+[configuration](docs/operations.md#environment-variables) for all supported settings.
+
 Positions are propagated with Skyfield/SGP4 and returned in Earth-fixed ITRS
 kilometers. The frontend maps ECEF `(x,y,z)` to Three.js `(x,z,-y)` and normalizes
 by 6378.137 km. Rendering uses adaptive per-object samples, checked against SGP4
@@ -77,8 +95,7 @@ when paused, the selected marker uses that same sample. Observer elevation, azim
 range, sunlight, and solar altitude use the same geometry as the forecasts. Responses
 from superseded selections, seeks, observer settings, or catalog revisions are discarded.
 ECEF positions use ITRS; the reported speed is the GCRS inertial velocity magnitude.
-Tracks are
-sampled rather than continuous precision ephemerides. A seven-day age threshold
+Tracks are sampled rather than continuous precision ephemerides. A seven-day age threshold
 is an illustrative stale indicator, not an accuracy guarantee.
 
 ## Updating bundled data
@@ -92,8 +109,9 @@ ORBIT_ALLOW_BUNDLE_UPDATE=1 npm run dev
 
 Open **Data & credits**, choose **Update bundled data**, and confirm. The job
 refreshes eligible groups using the existing two-hour provider cooldown, validates
-all orbital records and propagation near their epochs, and saves
-`backend/data/stations.json`, `visual.json`, `gps.json`, and `manifest.json`.
+all orbital records and propagation near their epochs, and saves every enabled
+source's declared bundle file and `backend/data/manifest.json`. The default files
+are `stations.json`, `visual.json`, and `gps.json`.
 During cooldown it saves the current validated records without another download.
 With `ORBIT_OFFLINE=1`, it saves cached or bundled records without network access.
 Acquisition dates stay unchanged unless data was actually downloaded; the bundle's
@@ -103,14 +121,72 @@ and a revision. Static JSON serialization is deterministic.
 Downloads or validation failures leave the shipped files untouched. Files are
 staged and backed up before replacement, with rollback on write failures. This
 is not a crash-atomic, multi-file transaction: avoid shutting down during saving.
-The historical `demo.tle` and solar ephemeris are never modified. Commit and push
-the four updated files to distribute them; the button does not publish to GitHub.
+The historical `demo.tle`, source registry, and solar ephemeris are never modified.
+Commit and push the changed bundles and manifest to distribute them; the button
+does not publish to GitHub.
 Fresh checkouts run with the committed bundle without API keys or internet access.
 
 The action is disabled by default, rejects custom `TLE_PATH` catalogs, and requires
 a loopback client, local host, same-origin request, and per-process capability token.
 Do not enable it on public deployments or reverse-proxy it to untrusted clients.
 The destination paths are fixed; callers cannot choose files to overwrite.
+
+## Source configuration
+
+`backend/data/sources.json` is the single source registry. The backend reads it at
+startup and supplies names and colors to the UI. No frontend mappings need editing.
+Each source has this shape:
+
+```json
+{
+  "id": "my-source",
+  "name": "My orbital collection",
+  "color": "#66aa88",
+  "provider": "celestrak",
+  "group": "provider-group-id",
+  "bundle_file": "my-source.json",
+  "enabled": true
+}
+```
+
+To add a source, append an entry to the registry's `sources` array, provide its
+initial OMM JSON array in `backend/data/`, and add its true acquisition timestamp
+under `downloads["my-source"]` in `manifest.json`. Also record
+`providers["my-source"]` as `{"provider":"celestrak","group":"provider-group-id"}`.
+An enabled source requires a regular bundled file even when cached data exists;
+this preserves offline startup for fresh community checkouts. The bundle button
+subsequently updates all enabled sources, counts, checksums, and provenance.
+
+Set `enabled: false` to exclude a source from tracking, downloads, and bundle
+writes. Its JSON file, manifest acquisition metadata, and SQLite cache remain
+available for later re-enabling. Restart the backend after configuration changes.
+Removing an entry likewise stops its use without deleting data automatically.
+At least one source must be enabled. Duplicate IDs/files, reserved IDs (`all`,
+`custom`), unsupported providers, invalid colors, unsafe paths, and duplicate
+enabled provider/group pairs are rejected. Bundle filenames must be plain JSON
+filenames within `backend/data/`, not paths, and cannot replace the registry or
+manifest.
+
+Overlapping NORAD IDs appear once, owned by the first enabled source in registry
+order. Disabling it allows a later source to supply that object. Source configuration
+is part of the catalog revision, so the UI resynchronizes after changes. Cache keys
+identify the provider and its group, independently of display names or source IDs.
+Existing CelesTrak cache entries are preserved. Acquisition time and provider are
+included in exact readings and exports; metadata for elements stays in the manifest,
+not the registry.
+
+`backend/providers.py` contains the adapter registry. A new adapter implements
+`fetch(source)` and returns a normalized OMM list; register it in `PROVIDERS` before
+referencing its provider ID in configuration. CelesTrak is the supplied adapter.
+Adapters retain responsibility for provider-specific authentication, conversion,
+request limits, and timeouts. No new external provider is implicitly enabled.
+
+The frontend batches large catalogs into requests of at most 1000 IDs, with at most
+three concurrent requests and the selected object in the first batch. It merges
+only complete responses with matching revisions, UTC coverage, and coordinate
+frames; per-object propagation errors remain explicit. A failed batch cancels
+siblings and leaves any valid previous buffer in place. Large-catalog rendering
+performance is not a guarantee of 60 FPS.
 
 ## Viewing opportunities
 
@@ -147,6 +223,7 @@ The tracker covers Earth-orbiting objects, not JWST or collision-risk assessment
 | Route | Purpose |
 | --- | --- |
 | `GET /api/status` | Catalog revision, sources, acquisition times, refresh state |
+| `GET /api/sources` | Registry entries, including disabled sources, labels, colors, and provider settings |
 | `GET /api/catalog?query=...&group=...` | Name/ID lookup and group filtering |
 | `GET /api/satellites` | Catalog metadata |
 | `POST /api/catalog/refresh` | Request a background refresh respecting cooldown |
@@ -158,8 +235,8 @@ The tracker covers Earth-orbiting objects, not JWST or collision-risk assessment
 
 All input timestamps require a timezone. The API caps legacy snapshot intervals at
 120 seconds, adaptive horizons at 600 seconds, requested ID lists at 1000, tracks
-at 361 samples, and pass windows at
-72 hours. The current UI forecasts 24 hours and shows one selected track.
+at 361 samples, and pass windows at 72 hours. The current UI forecasts 24 hours and
+shows one selected track. See the [API reference](docs/api.md) for examples and errors.
 
 `/api/positions` accepts `adaptive: true`, `horizon_seconds` (30-600), and
 `selected_satellite_id` (must be included when restricting `satellite_ids`). Each
@@ -182,6 +259,7 @@ npm run build
 npm run test:forecast
 npm run test:orbital
 npm run test:bundle
+npm run test:sources
 .venv/bin/python -m pytest backend/tests -q
 ```
 
@@ -215,8 +293,8 @@ This add-on does not yet include streamed chat, conversation history, or a geoco
 
 ## Assets and architecture
 
-See [ASSETS.md](ASSETS.md) for source attribution and [PLAN.md](PLAN.md) for the
-architecture and roadmap. FastAPI serves the built React/TypeScript frontend and
+See [ASSETS.md](ASSETS.md) for source attribution, [How it works](docs/architecture.md)
+for architecture, and [PLAN.md](PLAN.md) for the roadmap. FastAPI serves the built React/TypeScript frontend and
 the orbital API from one origin; no frontend secrets or separate proxy are needed.
 Hosted deployment requires a Python-capable server. The default app binds to
 loopback for local use; authentication and per-user rate limits are needed before

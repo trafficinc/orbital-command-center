@@ -5,8 +5,11 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.catalog import CatalogService, GROUPS
+from backend.catalog import CatalogService, DATA
+from backend.sources import load_sources
 from backend import main
+
+GROUPS = {source.id: source.name for source in load_sources(DATA / "sources.json") if source.enabled}
 
 
 @pytest.fixture
@@ -41,7 +44,7 @@ def test_track_has_declared_window_and_same_coordinates(service):
 
 
 def test_refresh_persists_and_obeys_two_hour_cooldown(service, monkeypatch):
-    time = datetime(2026, 10, 11, 17, tzinfo=timezone.utc)
+    time = max(datetime.fromisoformat(value.replace("Z", "+00:00")) for value in service.downloaded.values()) + timedelta(hours=3)
     monkeypatch.setattr("backend.catalog.utcnow", lambda: time)
     requests = []
 
@@ -65,7 +68,8 @@ def test_refresh_persists_and_obeys_two_hour_cooldown(service, monkeypatch):
 
 
 def test_upstream_failure_retains_snapshot_and_limits_retries(service, monkeypatch):
-    monkeypatch.setattr("backend.catalog.utcnow", lambda: datetime(2026, 10, 11, 17, tzinfo=timezone.utc))
+    time = max(datetime.fromisoformat(value.replace("Z", "+00:00")) for value in service.downloaded.values()) + timedelta(hours=3)
+    monkeypatch.setattr("backend.catalog.utcnow", lambda: time)
     requests = []
 
     def get(url, **kwargs):
