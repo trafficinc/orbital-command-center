@@ -99,6 +99,28 @@ and reconstructs satellite objects. More sources increase that work. The dev scr
 does not continuously rebuild frontend files. Run `npm run build`, refresh, and
 verify that the URL/port points at the intended server.
 
+### Frontend recovery screen
+
+A root React error boundary surrounds the app and timezone provider. Render and
+React lifecycle failures show a recovery screen rather than unmounting the entire
+interface to a blank page. Reload app preserves local preferences. Error details
+shows a bounded, escaped message; full error/component diagnostics remain in the
+browser console, with no remote reporting service.
+
+Reset display settings requires confirmation and removes only rendering
+preferences, globe object budget, catalog filters, and display timezone before
+reloading. It does not clear the watchlist, observer location, forecast settings,
+backend cache, bundled data, or source configuration. If browser storage rejects
+the reset, the screen reports failure and retains the reload action. A partially
+completed reset may already have removed some display preferences.
+
+An error boundary does not catch script download/parse failures before React
+starts, event-handler exceptions, or unhandled asynchronous/WebGL animation
+errors. Network/forecast errors and unavailable optional assets keep their existing
+local error states. The recovery screen is a fallback, not a substitute for fixing
+the underlying bug. If reloading fails repeatedly, inspect Error details and the
+browser console, then rebuild and confirm the intended server URL.
+
 ### Invalid registry or missing initial data
 
 Read the source ID/path in the startup error. Check version, uniqueness, provider,

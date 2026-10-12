@@ -43,6 +43,8 @@ npm run test:catalog
 npm run test:timezone
 npm run test:startup
 npm run test:earth
+npm run test:visuals
+npm run test:recovery
 .venv/bin/python -m pytest backend/tests -q
 ```
 
@@ -61,6 +63,8 @@ npm run test:earth
 | `test:timezone` | Presentation, UTC invariants, DST gaps/folds, civil-day lengths, persistence fallback |
 | `test:startup` | Full initial app render before status/catalog availability |
 | `test:earth` | Texture tiers, filtering, single-flight loading, GPU limits, failure and disposal |
+| `test:visuals` | Marker bounds, occlusion, coverage tangency, past/future split, arrow direction, buffer reuse, geographic assets |
+| `test:recovery` | Healthy/failure states, safe diagnostics, targeted reset, storage denial, root placement |
 
 Use `CATALOG_BENCH_OBJECTS=100000 npm run benchmark:catalog` for temporary synthetic
 metadata/index measurements, not browser FPS or SGP4 benchmarks. Backend
@@ -78,6 +82,7 @@ Run the app first, then:
 ```sh
 npx playwright install chromium
 npm run test:browser
+npm run test:browser:recovery
 ```
 
 The script prefers installed macOS Chrome. Use `APP_URL` for another port or
@@ -85,6 +90,13 @@ The script prefers installed macOS Chrome. Use `APP_URL` for another port or
 layout, asset-loaded flags, canvas pixels/motion, camera controls, search, forecasts,
 exports, paused exact-marker agreement, and settings. Maintainer endpoint mocks keep
 QA from rewriting production files; status mocks exercise source labels/colors.
+
+The recovery browser suite serves a fault-injection fixture through Playwright
+routes, not production endpoints or debug controls. It checks real React error
+capture, desktop/mobile layout, keyboard focus, reload/reset actions, preserved
+watchlist/location, and denied storage. The non-browser recovery suite checks
+state/lifecycle helpers and static fallback rendering; server-side rendering
+alone does not exercise React error-boundary capture.
 
 Review screenshots and console errors. Subprocess restrictions can block the suite;
 report that gap instead of inferring visual correctness from typechecks. This is not

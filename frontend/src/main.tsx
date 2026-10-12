@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { TimezoneProvider } from './TimezoneContext';
+import { AppErrorBoundary } from './AppErrorBoundary';
 import './styles.css';
 
-createRoot(document.getElementById('root')!).render(<TimezoneProvider><App /></TimezoneProvider>);
+createRoot(document.getElementById('root')!).render(<AppErrorBoundary><TimezoneProvider><App /></TimezoneProvider></AppErrorBoundary>);

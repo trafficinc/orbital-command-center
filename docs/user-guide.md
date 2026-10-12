@@ -25,6 +25,12 @@ settings control the grid, day/night lighting, selected track, and rendering qua
 Balanced loads 4K Earth detail when zoomed in; High can load 8K on supported GPUs.
 Low keeps lightweight 2K imagery. See [Earth rendering](earth-rendering.md) for
 loading, fallback, and memory details.
+Display settings also includes terrain shading, optional borders/coastlines/city
+labels, and optional geometric footprint/horizon rings. The coverage rings are
+spherical zero-elevation illustrations, not sensor coverage or visible-pass
+predictions. Selected orbits distinguish dimmed past segments from brighter
+future segments, with direction arrows. Scroll zoom follows the cursor; dragging
+or scrolling interrupts automatic locate/reset movement.
 On narrower screens, use the catalog button and selected-object summary to open the
 collapsible panels.
 

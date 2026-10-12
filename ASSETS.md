@@ -8,6 +8,8 @@
 | `backend/data/demo.tle` | https://rhodesmill.org/skyfield/earth-satellites.html | Historical ISS reference fixture, January 2014 |
 | `frontend/public/assets/earth-day*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Day Map, CC BY 4.0; original 8K and resized 4K/2K derivatives |
 | `frontend/public/assets/earth-night-*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Night Map, CC BY 4.0; resized 4K/2K derivatives |
+| `frontend/public/assets/earth-normal-2k.png` | https://www.solarsystemscope.com/textures/download/2k_earth_normal_map.tif | Solar System Scope / INOVE, CC BY 4.0; TIFF converted to PNG |
+| `frontend/public/assets/earth-borders.geojson` and `earth-coastlines.geojson` | https://github.com/nvkelso/natural-earth-vector/tree/master/geojson | Natural Earth 1:110m boundaries and coastlines, public domain |
 | `frontend/public/assets/earth-night.png` | https://threejs.org/examples/textures/planets/earth_lights_2048.png | Legacy Three.js examples asset, no longer rendered |
 | `backend/data/de421.bsp` | https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp | NASA JPL DE421 ephemeris; solar lighting direction |
 

@@ -44,6 +44,7 @@ try {
     const page = await context.newPage();
     const errors = [], detailRequests = [];
     page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error' && /THREE|Shader|WebGL|GL_INVALID/.test(message.text())) errors.push(message.text()); });
     page.on('request', request => { if (/earth-(day-(4k|8k)|night-4k)/.test(request.url())) detailRequests.push(request.url()); });
     await page.addInitScript(() => localStorage.setItem('orbital-preferences', JSON.stringify({ grid: false, lighting: false, trail: true, quality: 'balanced' })));
     await page.goto(url);
@@ -65,8 +66,37 @@ try {
     await page.waitForTimeout(800);
     assert((await pixels(page)).lit > 2000, 'Rotated close-up remains framed');
     await page.screenshot({ path: `artifacts/earth-rotated-${viewport.width}.png` });
+    await page.getByRole('button', { name: 'Replay', exact: true }).click();
+    await page.waitForSelector('.globe-stage[data-future-orbit-visible="true"][data-past-orbit-visible="true"]');
+    await page.getByRole('button', { name: 'Pause simulation', exact: true }).click();
+    await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();
+    await page.getByLabel('Terrain shading', { exact: true }).check();
+    await page.getByLabel('Day / night lighting', { exact: true }).check();
+    await page.getByLabel('Borders, coastlines & cities', { exact: true }).check();
+    await page.getByLabel('Geometric footprint & horizon', { exact: true }).check();
+    await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await page.waitForSelector('.globe-stage[data-geography-loaded="true"][data-terrain-enabled="true"][data-coverage-visible="true"]');
+    const visual = await page.locator('.globe-stage').evaluate(stage => ({
+      arrowCount: Number(stage.dataset.orbitArrowCount), cities: Number(stage.dataset.cityLabelCount),
+      revision: stage.dataset.orbitRevision, markerPixels: Number(stage.dataset.markerPixels) }));
+    assert(visual.arrowCount > 0 && visual.arrowCount <= 6 && visual.cities <= 6 && visual.markerPixels >= 2);
+    assert.equal(visual.revision, (await (await page.request.get(`${url}/api/status`)).json()).revision);
+    const labels = await page.locator('.globe-city-label:not([hidden])').evaluateAll(elements => elements.map(element => {
+      const rect = element.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    }));
+    for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
+      const a = labels[i], b = labels[j];
+      assert(!(a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y), 'City labels do not overlap');
+    }
+    await page.screenshot({ path: `artifacts/globe-overlays-${viewport.width}.png` });
+    await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.45);
+    await page.mouse.wheel(0, -500); await page.waitForTimeout(700);
+    const sceneCamera = await page.locator('.globe-stage').evaluate(stage => ({ radius: Number(stage.dataset.cameraRadius), target: JSON.parse(stage.dataset.cameraTarget) }));
+    assert(sceneCamera.radius >= 1.55 && Math.hypot(...sceneCamera.target) <= 0.4001, 'Cursor zoom stays outside Earth with a bounded target');
+    assert((await pixels(page)).lit > 2000);
     await quality(page, 'low');
     await page.waitForSelector('.globe-stage[data-earth-texture-width="2048"]');
+    await page.waitForSelector('.globe-stage[data-terrain-enabled="false"]');
     assert(Math.abs((await pixels(page)).width / close.cssWidth - 1) < 0.02);
     assert.equal(detailRequests.filter(value => value.endsWith('earth-day-8k.jpg')).length, supported >= 8192 ? 1 : 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -80,5 +110,12 @@ try {
   assert.equal(await page.locator('.globe-stage').getAttribute('data-earth-texture-width'), '2048');
   assert((await pixels(page)).lit > 2000, 'Detail failure leaves base globe usable');
   await page.close();
+  const fallback = await browser.newPage();
+  await fallback.addInitScript(() => localStorage.setItem('orbital-preferences', JSON.stringify({ grid: false, lighting: true, trail: true, quality: 'balanced', geography: true, relief: true })));
+  await fallback.route('**/assets/earth-normal-2k.png', route => route.abort());
+  await fallback.route('**/assets/*.geojson', route => route.abort());
+  await fallback.goto(url); await fallback.waitForSelector('.globe-stage[data-assets-loaded="true"][data-terrain-loaded="unavailable"][data-geography-loaded="unavailable"]');
+  assert((await pixels(fallback)).lit > 2000, 'Unavailable optional layers cannot blank the globe');
+  await fallback.close();
   console.log('Passed desktop/mobile close-up Earth pixels, Retina rendering, quality tiers, rotation, and missing-detail fallback.');
 } finally { await browser.close(); }

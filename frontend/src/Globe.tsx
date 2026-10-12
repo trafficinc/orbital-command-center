@@ -8,13 +8,8 @@ import type { MutableRefObject } from 'react';
 import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } from './types';
 import { exactAtClock, objectBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
-
-const EARTH_RADIUS = 6378.137;
-const toVector = (xyz: number[]) => new THREE.Vector3(xyz[0], xyz[2], -xyz[1]).divideScalar(EARTH_RADIUS);
-const surfaceVector = (lat: number, lon: number) => {
-  const phi = THREE.MathUtils.degToRad(lat), theta = THREE.MathUtils.degToRad(lon);
-  return new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(phi), -Math.cos(phi) * Math.sin(theta));
-};
+import { EARTH_RADIUS, earthVector as toVector, surfaceVector, markerStyle, worldUnitsPerPixel,
+  earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, GLOBE_CITIES } from './globe-visuals';
 
 type Props = {
   clock: MutableRefObject<number>; snapshot: Snapshot | null; satellites: Satellite[];
@@ -61,6 +56,8 @@ export function Globe(props: Props) {
     controls.maxDistance = 36;
     controls.rotateSpeed = 0.6;
     controls.zoomSpeed = 0.65;
+    controls.zoomToCursor = true;
+    controls.maxTargetRadius = 0.4;
 
     let disposed = false, baseReady = false, baseFailed = false;
     const manager = new THREE.LoadingManager(() => { if (!disposed && !baseFailed) { baseReady = true; setAssetsLoaded(true); } });
@@ -70,18 +67,29 @@ export function Globe(props: Props) {
     const day = loader.load('/assets/earth-day.jpg', onBaseLoad), night = loader.load('/assets/earth-night-2k.jpg', onBaseLoad);
     configureEarthTexture(day, renderer.capabilities.getMaxAnisotropy());
     configureEarthTexture(night, renderer.capabilities.getMaxAnisotropy());
+    const flatNormal = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+    flatNormal.needsUpdate = true;
+    let normalMap: THREE.Texture | null = null, normalRequested = false;
     const earthMaterial = new THREE.ShaderMaterial({
       uniforms: { dayMap: { value: day }, nightMap: { value: night },
+        normalMap: { value: flatNormal }, relief: { value: 0 },
         sunDirection: { value: new THREE.Vector3(1, 0.3, 1).normalize() }, lighting: { value: 1 } },
       vertexShader: `varying vec2 vUv; varying vec3 vNormal;
         void main(){ vUv=uv; vNormal=normalize(mat3(modelMatrix)*normal);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `uniform sampler2D dayMap; uniform sampler2D nightMap;
+      fragmentShader: `uniform sampler2D dayMap; uniform sampler2D nightMap; uniform sampler2D normalMap; uniform float relief;
         uniform vec3 sunDirection; uniform float lighting; varying vec2 vUv; varying vec3 vNormal;
         void main(){ vec3 day=texture2D(dayMap,vUv).rgb; vec3 night=texture2D(nightMap,vUv).rgb;
-          float facing=dot(normalize(vNormal),sunDirection);
+          vec3 normal=normalize(vNormal);
+          vec3 tangent=abs(normal.y)>0.9999?vec3(1.0,0.0,0.0):normalize(vec3(normal.z,0.0,-normal.x));
+          vec3 north=normalize(cross(normal,tangent));
+          vec3 detail=texture2D(normalMap,vUv).xyz*2.0-1.0;
+          vec3 terrain=normalize(normal+relief*(tangent*detail.x+north*detail.y));
+          float facing=dot(normal,sunDirection);
+          float shade=max(dot(terrain,sunDirection),0.0);
           float light=smoothstep(-0.12,0.2,facing);
-          vec3 surface=mix(day*0.06+night*1.5,day*(0.62+0.38*max(facing,0.0)),light);
+          vec3 darkness=day*0.085+night*1.8;
+          vec3 surface=mix(darkness,day*(0.55+0.45*shade),light);
           gl_FragColor=vec4(mix(day,surface,lighting),1.0);
           #include <colorspace_fragment>
         }`,
@@ -124,9 +132,21 @@ export function Globe(props: Props) {
       new THREE.Float32BufferAttribute(gridVertices, 3)), new THREE.LineBasicMaterial({ color: '#c2d9e1', transparent: true, opacity: 0.16 }));
     scene.add(grid);
 
+    const geographic = new THREE.Group();
+    scene.add(geographic);
+    let geographyRequested = false;
+    const geographicController = new AbortController();
+    const cityLabels = GLOBE_CITIES.map(city => {
+      const element = document.createElement('span');
+      element.className = 'globe-city-label'; element.textContent = city.name; element.hidden = true;
+      element.setAttribute('aria-hidden', 'true'); container.appendChild(element);
+      return { element, position: surfaceVector(city.lat, city.lon).multiplyScalar(1.006) };
+    });
+
     const pointGeometry = new THREE.BufferGeometry();
     const pointMaterial = new THREE.ShaderMaterial({
-      uniforms: { simulationSeconds: { value: 0 }, pointSize: { value: 4 }, selectedIndex: { value: -1 } },
+      uniforms: { simulationSeconds: { value: 0 }, pointSize: { value: 4 }, opacity: { value: 1 }, selectedIndex: { value: -1 } },
+      transparent: true, depthWrite: false,
       vertexColors: true,
       vertexShader: `attribute vec3 nextPosition; attribute float sampleStartSeconds;
         attribute float sampleEndSeconds; attribute float objectIndex;
@@ -135,9 +155,10 @@ export function Globe(props: Props) {
         void main(){vColor=color;gl_PointSize=pointSize;vSelected=abs(objectIndex-selectedIndex)<0.5?1.0:0.0;
           float fraction=clamp((simulationSeconds-sampleStartSeconds)/(sampleEndSeconds-sampleStartSeconds),0.0,1.0);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(mix(position,nextPosition,fraction),1.0);}`,
-      fragmentShader: `varying vec3 vColor; varying float vSelected;
+      fragmentShader: `varying vec3 vColor; varying float vSelected; uniform float opacity;
         void main(){if(vSelected>0.5||length(gl_PointCoord-vec2(0.5))>0.5)discard;
-          gl_FragColor=vec4(vColor,1.0);
+          float edge=1.0-smoothstep(0.32,0.5,length(gl_PointCoord-vec2(0.5)));
+          gl_FragColor=vec4(vColor,opacity*edge);
           #include <colorspace_fragment>
         }`,
     });
@@ -157,11 +178,24 @@ export function Globe(props: Props) {
     scene.add(observerRing);
 
     const lineGeometry = new LineGeometry();
-    const lineMaterial = new LineMaterial({ color: '#ffffff', vertexColors: true, linewidth: 1.6, transparent: true, opacity: 0.8 });
+    const lineMaterial = new LineMaterial({ color: '#ffffff', vertexColors: true, linewidth: 1.8, transparent: true, opacity: 0.85, depthWrite: false });
     const orbit = new Line2(lineGeometry, lineMaterial);
     orbit.frustumCulled = false;
     orbit.visible = false;
     scene.add(orbit);
+    const pastGeometry = new LineGeometry();
+    const pastMaterial = new LineMaterial({ color: '#ffffff', vertexColors: true, linewidth: 1.2, transparent: true, opacity: 0.28, depthWrite: false });
+    const pastOrbit = new Line2(pastGeometry, pastMaterial);
+    pastOrbit.frustumCulled = false; pastOrbit.visible = false;
+    const arrows = new THREE.InstancedMesh(new THREE.ConeGeometry(0.008, 0.035, 8),
+      new THREE.MeshBasicMaterial({ color: '#ef87c6', transparent: true, opacity: 0.85 }), 6);
+    arrows.count = 0; arrows.frustumCulled = false;
+    scene.add(pastOrbit, arrows);
+    const makeCoverage = (color: string) => new THREE.LineLoop(new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.65, depthWrite: false }));
+    const footprint = makeCoverage('#7effee'), horizon = makeCoverage('#edbd71');
+    footprint.visible = horizon.visible = false;
+    scene.add(footprint, horizon);
     const raycaster = new THREE.Raycaster();
     raycaster.params.Points.threshold = 0.025;
     const pointer = new THREE.Vector2();
@@ -173,6 +207,8 @@ export function Globe(props: Props) {
     let previousSatellites: Satellite[] | null = null;
     let previousColors: Record<string, string> | null = null;
     let previousTrack: Track | null = null;
+    let orbitClock = NaN, coverageKey = '';
+    let directionalArrows: ReturnType<typeof splitOrbit>['arrows'] = [];
     let lastFocus = 0, lastReset = 0, lastZoom = 0;
     let lastQuality = '';
     let count = 0, fpsStart = performance.now(), lastFrame = performance.now();
@@ -192,6 +228,7 @@ export function Globe(props: Props) {
       else camera.position.multiplyScalar(nextFitDistance / previousFitDistance);
       previousFitDistance = nextFitDistance;
       lineMaterial.resolution.set(width, height);
+      pastMaterial.resolution.set(width, height);
     };
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container); resize();
@@ -228,6 +265,8 @@ export function Globe(props: Props) {
     };
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointerup', onUp);
+    const cancelFocus = () => { focusTarget = null; };
+    controls.addEventListener('start', cancelFocus);
 
     renderer.setAnimationLoop(() => {
       const current = latest.current;
@@ -237,14 +276,49 @@ export function Globe(props: Props) {
       if (lastQuality !== current.preferences.quality) {
         lastQuality = current.preferences.quality;
         renderer.setPixelRatio(earthPixelRatio(lastQuality, window.devicePixelRatio)); resize();
-        pointMaterial.uniforms.pointSize.value = 3.5 * renderer.getPixelRatio();
       }
       grid.visible = current.preferences.grid;
       earthMaterial.uniforms.lighting.value = current.preferences.lighting ? 1 : 0;
+      const reliefEnabled = (current.preferences.relief ?? true) && current.preferences.quality !== 'low';
+      if (!reliefEnabled && normalMap) {
+        earthMaterial.uniforms.normalMap.value = flatNormal;
+        normalMap.dispose(); normalMap = null; normalRequested = false;
+        container.dataset.terrainLoaded = 'false';
+      }
+      if (baseReady && reliefEnabled && !normalRequested) {
+        normalRequested = true;
+        new THREE.TextureLoader().loadAsync('/assets/earth-normal-2k.png').then(texture => {
+          if (disposed || latest.current.preferences.quality === 'low' || latest.current.preferences.relief === false) {
+            texture.dispose(); normalRequested = false; return;
+          }
+          configureEarthTexture(texture, renderer.capabilities.getMaxAnisotropy());
+          texture.colorSpace = THREE.NoColorSpace;
+          normalMap = texture; earthMaterial.uniforms.normalMap.value = texture;
+          container.dataset.terrainLoaded = 'true';
+        }).catch(() => { if (!disposed) container.dataset.terrainLoaded = 'unavailable'; });
+      }
+      earthMaterial.uniforms.relief.value = reliefEnabled && normalMap ? 0.35 : 0;
+      container.dataset.terrainEnabled = String(Boolean(earthMaterial.uniforms.relief.value));
+      geographic.visible = Boolean(current.preferences.geography);
+      if (geographic.visible && !geographyRequested) {
+        geographyRequested = true;
+        Promise.all(['/assets/earth-borders.geojson', '/assets/earth-coastlines.geojson'].map(async (url, index) => {
+          const response = await fetch(url, { signal: geographicController.signal });
+          if (!response.ok) throw new Error('Geographic layer unavailable');
+          const vertices = geographicSegments(await response.json());
+          if (disposed) return;
+          const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+          geographic.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: index ? '#c3dce0' : '#d0bc91',
+            transparent: true, opacity: index ? 0.34 : 0.26, depthWrite: false })));
+        })).then(() => { if (!disposed) container.dataset.geographyLoaded = 'true'; })
+          .catch(() => { if (!disposed) container.dataset.geographyLoaded = 'unavailable'; });
+      }
       const snapshot = current.snapshot;
       if (snapshot !== previousSnapshot || current.satellites !== previousSatellites || current.groupColors !== previousColors) {
         previousSnapshot = snapshot; previousSatellites = current.satellites;
         previousColors = current.groupColors;
+        // Catalog/snapshot rebuilds replace attributes, so release their old GPU buffers.
+        pointGeometry.dispose();
         const visible = new Map(current.satellites.map(sat => [sat.satellite_id, sat]));
         activePoints = snapshot?.objects.filter(item => visible.has(item.satellite_id)) || [];
         const positions = new Float32Array(activePoints.length * 3);
@@ -272,6 +346,11 @@ export function Globe(props: Props) {
       }
       const valid = snapshotCovers(snapshot, now, current.revision);
       points.visible = valid;
+      const style = markerStyle(camera.position.length(), activePoints.length);
+      pointMaterial.uniforms.pointSize.value = style.pixels * renderer.getPixelRatio();
+      pointMaterial.uniforms.opacity.value = style.opacity;
+      container.dataset.markerPixels = style.pixels.toFixed(2);
+      container.dataset.markerOpacity = style.opacity.toFixed(2);
       pointMaterial.uniforms.simulationSeconds.value = snapshot ? (now - Date.parse(snapshot.start_utc)) / 1000 : 0;
       pointMaterial.uniforms.selectedIndex.value = activePoints.findIndex(item => item.satellite_id === current.selected);
       if (snapshot && valid) {
@@ -308,42 +387,107 @@ export function Globe(props: Props) {
           -selectedMarker.position.z * EARTH_RADIUS, selectedMarker.position.y * EARTH_RADIUS]);
         selectedHalo.position.copy(selectedMarker.position);
         selectedHalo.quaternion.copy(camera.quaternion);
+        const pixelScale = worldUnitsPerPixel(-selectedMarker.position.clone().applyMatrix4(camera.matrixWorldInverse).z, camera.fov, container.clientHeight);
+        selectedMarker.scale.setScalar(pixelScale * 4 / 0.014);
+        selectedHalo.scale.setScalar(pixelScale * 10 / 0.025);
         if (current.focusToken !== lastFocus) {
           lastFocus = current.focusToken;
           focusTarget = selectedMarker.position.clone().normalize().multiplyScalar(fitDistance() * Math.max(1, selectedMarker.position.length()));
         }
         const projected = selectedMarker.position.clone().project(camera);
-        const visible = camera.position.dot(selectedMarker.position) > 1 && projected.z < 1 && Math.abs(projected.x) < 0.88 && Math.abs(projected.y) < 0.9;
+        const visible = !earthOccludes(selectedMarker.position, camera.position) && projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 0.88 && Math.abs(projected.y) < 0.9;
         if (label.current) {
           label.current.style.opacity = visible ? '1' : '0';
-          label.current.style.transform = `translate(${(projected.x + 1) * container.clientWidth / 2 + 16}px,${(-projected.y + 1) * container.clientHeight / 2 - 14}px)`;
+          const x = THREE.MathUtils.clamp((projected.x + 1) * container.clientWidth / 2 + 16, 8, Math.max(8, container.clientWidth - label.current.offsetWidth - 8));
+          const y = THREE.MathUtils.clamp((-projected.y + 1) * container.clientHeight / 2 - 14, 8, Math.max(8, container.clientHeight - label.current.offsetHeight - 80));
+          label.current.style.transform = `translate(${x}px,${y}px)`;
         }
       } else {
         container.dataset.markerEcef = '';
         if (label.current) label.current.style.opacity = '0';
       }
       observerMarker.position.copy(surfaceVector(current.observer.lat, current.observer.lon).multiplyScalar(1.009));
+      const observerPixelScale = worldUnitsPerPixel(-observerMarker.position.clone().applyMatrix4(camera.matrixWorldInverse).z, camera.fov, container.clientHeight);
+      observerMarker.scale.setScalar(observerPixelScale * 3.5 / 0.012);
+      observerRing.scale.setScalar(observerPixelScale * 8 / 0.025);
       observerRing.position.copy(observerMarker.position);
       observerRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), observerMarker.position.clone().normalize());
-      if (current.track !== previousTrack) {
+      const orbitValid = Boolean(current.track && current.track.satellite_id === current.selected && current.track.revision === current.revision &&
+        now >= Date.parse(current.track.timestamps[0]) && now <= Date.parse(current.track.timestamps.at(-1)!) && current.preferences.trail && valid);
+      if (current.track !== previousTrack || Math.abs(now - orbitClock) >= 1000 || (!current.playing && now !== orbitClock) || !Number.isFinite(orbitClock)) {
         previousTrack = current.track;
+        orbitClock = now;
         if (current.track) {
-          lineGeometry.setPositions(current.track.ecef_km.flatMap(xyz => toVector(xyz).toArray()));
-          lineGeometry.setColors(current.track.ecef_km.flatMap((_, index) =>
-            new THREE.Color(current.track!.sunlit?.[index] === false ? '#637184' : '#ef87c6').toArray()));
+          const path = splitOrbit(current.track, now);
+          for (const [line, geometry, part] of [[orbit, lineGeometry, path.future], [pastOrbit, pastGeometry, path.past]] as const) {
+            line.userData.covered = path.covered;
+            line.userData.hasPoints = part.positions.length >= 6;
+            if (line.userData.hasPoints) updateOrbitGeometry(geometry, part);
+          }
+          arrows.count = path.covered ? path.arrows.length : 0;
+          directionalArrows = path.arrows;
         }
       }
-      orbit.visible = Boolean(current.track && current.track.satellite_id === current.selected && current.preferences.trail && valid);
+      orbit.visible = orbitValid && orbit.userData.covered && orbit.userData.hasPoints;
+      pastOrbit.visible = orbitValid && pastOrbit.userData.covered && pastOrbit.userData.hasPoints;
+      arrows.visible = orbitValid && orbit.userData.covered;
+      if (arrows.visible && current.track) {
+        directionalArrows.forEach((arrow, index) => {
+          const depth = -arrow.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
+          const scale = worldUnitsPerPixel(depth, camera.fov, container.clientHeight) * 10 / 0.035;
+          arrows.setMatrixAt(index, new THREE.Matrix4().compose(arrow.position,
+            new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), arrow.direction), new THREE.Vector3(scale, scale, scale)));
+        });
+        arrows.instanceMatrix.needsUpdate = true;
+      }
+      container.dataset.orbitRevision = orbitValid ? current.track!.revision : '';
+      footprint.visible = horizon.visible = Boolean(current.preferences.coverage && selectedPosition);
+      if (footprint.visible && selectedPosition) {
+        const key = `${Math.floor(now / 100)}:${current.selected}:${current.revision}:${current.observer.lat}:${current.observer.lon}:${current.observer.elevation_m}:${current.playing ? '' : selectedPosition.join(',')}`;
+        if (key !== coverageKey) {
+          coverageKey = key;
+          const groundPoints = footprintRing(toVector(selectedPosition));
+          const skyPoints = observerHorizonRing(surfaceVector(current.observer.lat, current.observer.lon), toVector(selectedPosition).length(), current.observer.elevation_m ?? 0);
+          footprint.geometry.setFromPoints(groundPoints); horizon.geometry.setFromPoints(skyPoints);
+          footprint.visible = groundPoints.length > 0; horizon.visible = skyPoints.length > 0;
+        }
+      }
+      const occupied: { x: number; y: number; width: number; height: number }[] = [];
+      if (label.current?.style.opacity === '1') {
+        const rect = label.current.getBoundingClientRect(), bounds = container.getBoundingClientRect();
+        occupied.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
+      }
+      let cityCount = 0;
+      for (const city of cityLabels) {
+        city.element.hidden = true;
+        if (!geographic.visible || camera.position.length() > 2.8 || cityCount >= 6 || earthOccludes(city.position, camera.position)) continue;
+        const screen = city.position.clone().project(camera);
+        const x = (screen.x + 1) * container.clientWidth / 2, y = (1 - screen.y) * container.clientHeight / 2;
+        const width = city.element.textContent!.length * 7 + 14, height = 20;
+        if (screen.z < -1 || screen.z > 1 || x < 12 || y < 12 || x + width > container.clientWidth - 12 || y + height > container.clientHeight - 90 ||
+          occupied.some(rect => x < rect.x + rect.width + 8 && x + width + 8 > rect.x && y < rect.y + rect.height + 8 && y + height + 8 > rect.y)) continue;
+        occupied.push({ x, y, width, height });
+        city.element.hidden = false; city.element.style.transform = `translate(${x}px,${y}px)`; cityCount++;
+      }
+      container.dataset.cityLabelCount = String(cityCount);
+      container.dataset.coverageVisible = String(footprint.visible && horizon.visible);
+      container.dataset.futureOrbitVisible = String(orbit.visible);
+      container.dataset.pastOrbitVisible = String(pastOrbit.visible);
+      container.dataset.orbitArrowCount = String(arrows.visible ? arrows.count : 0);
       if (current.resetToken !== lastReset) { lastReset = current.resetToken; focusTarget = initial.clone().normalize().multiplyScalar(fitDistance()); }
       if (current.zoom.token !== lastZoom) {
         lastZoom = current.zoom.token;
         focusTarget = camera.position.clone().normalize().multiplyScalar(THREE.MathUtils.clamp(camera.position.length() * (current.zoom.direction > 0 ? 0.8 : 1.25), 1.55, 36));
       }
       if (focusTarget) {
+        controls.target.lerp(new THREE.Vector3(), Math.min(1, delta * 5));
         camera.position.lerp(focusTarget, Math.min(1, delta * 4));
         if (camera.position.distanceTo(focusTarget) < 0.002) focusTarget = null;
       }
       controls.update(delta);
+      if (camera.position.length() < 1.55) { camera.position.setLength(1.55); controls.update(0); }
+      container.dataset.cameraRadius = camera.position.length().toFixed(4);
+      container.dataset.cameraTarget = JSON.stringify(controls.target.toArray());
       if (baseReady) earthDetails.update(current.preferences.quality, camera.position.length());
       renderer.render(scene, camera);
       count++;
@@ -351,16 +495,19 @@ export function Globe(props: Props) {
     });
 
     return () => {
-      disposed = true; renderer.setAnimationLoop(null); resizeObserver.disconnect(); controls.dispose();
+      disposed = true; renderer.setAnimationLoop(null); resizeObserver.disconnect();
+      controls.removeEventListener('start', cancelFocus); controls.dispose(); geographicController.abort();
+      cityLabels.forEach(city => city.element.remove());
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
       scene.traverse(object => {
         const mesh = object as THREE.Mesh;
+        if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
         mesh.geometry?.dispose();
         const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
         materials.forEach(material => material.dispose());
       });
-      earthDetails.dispose(); day.dispose(); night.dispose(); renderer.dispose(); renderer.domElement.remove();
+      earthDetails.dispose(); flatNormal.dispose(); normalMap?.dispose(); day.dispose(); night.dispose(); renderer.dispose(); renderer.domElement.remove();
     };
   }, []);
 
