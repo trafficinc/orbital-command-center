@@ -38,6 +38,7 @@ npm run test:forecast
 npm run test:orbital
 npm run test:bundle
 npm run test:sources
+npm run test:catalog
 .venv/bin/python -m pytest backend/tests -q
 ```
 
@@ -52,6 +53,12 @@ npm run test:sources
 | `test:orbital` | Clock matching, cadence, delayed responses, seek/pause, revisions |
 | `test:bundle` | Enabled/disabled, pending, saved, and error UI states |
 | `test:sources` | Large batching, concurrency, cancellation, revision/coverage integrity |
+| `test:catalog` | Classification controls, fixed-row virtualization, filtered requests and pagination |
+
+Use `CATALOG_BENCH_OBJECTS=100000 npm run benchmark:catalog` for temporary synthetic
+metadata/index measurements, not browser FPS or SGP4 benchmarks. Backend
+`test_catalog_filters` covers memberships, classification conflicts/persistence,
+Unknown handling, numeric filters, pagination, independent budgets and buffer caching.
 
 Frontend helpers/components are bundled into ignored `artifacts/`. Scientific-library
 deprecation warnings are distinct from failed tests. A skipped optional SDK test is

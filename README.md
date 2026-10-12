@@ -11,6 +11,7 @@ Start with the [documentation index](docs/README.md), or go directly to:
 - [User guide](docs/user-guide.md): tracking, playback, observer settings, forecasts, and exports.
 - [How it works](docs/architecture.md): data flow, SGP4, coordinate frames, interpolation, and exact readings.
 - [Data sources](docs/data-sources.md): add/disable sources, provider adapters, cache behavior, and bundled releases.
+- [Catalog filtering](docs/catalog-filtering.md): indexed queries, type/purpose evidence, virtualized pages, and globe budgets.
 - [API reference](docs/api.md): requests, response contracts, limits, and errors.
 - [Operations](docs/operations.md): environment variables, offline mode, security, ports, and troubleshooting.
 - [Development](docs/development.md): code layout, tests, browser QA, and extension boundaries.
@@ -225,6 +226,9 @@ The tracker covers Earth-orbiting objects, not JWST or collision-risk assessment
 | `GET /api/status` | Catalog revision, sources, acquisition times, refresh state |
 | `GET /api/sources` | Registry entries, including disabled sources, labels, colors, and provider settings |
 | `GET /api/catalog?query=...&group=...` | Name/ID lookup and group filtering |
+| `POST /api/catalog/search` | Classified, revision-bound filtered pages |
+| `POST /api/catalog/display` | Filtered globe set with an explicit display budget |
+| `GET /api/catalog/{id}` | Selected metadata and classification evidence |
 | `GET /api/satellites` | Catalog metadata |
 | `POST /api/catalog/refresh` | Request a background refresh respecting cooldown |
 | `POST /api/catalog/bundle` | Opt-in local maintainer job to update bundled JSON; status in `/api/status` |
@@ -260,6 +264,7 @@ npm run test:forecast
 npm run test:orbital
 npm run test:bundle
 npm run test:sources
+npm run test:catalog
 .venv/bin/python -m pytest backend/tests -q
 ```
 

@@ -12,12 +12,17 @@ import { BundledData } from './BundledData';
 import { CatalogFilters } from './CatalogFilters';
 import { CatalogResults, CatalogPagination } from './CatalogResults';
 import { useCatalog } from './useCatalog';
+import { useTimezone } from './TimezoneContext';
+import { TimezoneSettings } from './TimezoneSettings';
+import { LocalDateTimeInput } from './LocalDateTimeInput';
+import { localDay, resolveLocalTime } from './timezone';
+import type { LocalTimeResolution } from './timezone';
 import { DEFAULT_FILTERS, filterRequest, OBJECT_TYPES, PURPOSES } from './catalog-filters';
 import { forecastCalendar, forecastEntries } from './forecast';
 import { useOrbitalData } from './useOrbitalData';
 import { exactAtClock, snapshotCovers } from './orbital-math';
 import type { CatalogFilterState, CatalogPage, CatalogStatus, Forecast, Observer, Preferences, Satellite, Track, VisibilityMode } from './types';
-import { api, coordinate, displayName, downloadFile, iso, PRESETS, utcDate, utcTime } from './utils';
+import { api, coordinate, displayName, downloadFile, iso, PRESETS } from './utils';
 
 const EMPTY_IDS: string[] = [];
 
@@ -38,6 +43,9 @@ function Loading({ text = 'Loading' }: { text?: string }) {
 }
 
 export function App() {
+  const { zone, time: displayTime, date: displayDate, label: zoneLabel } = useTimezone();
+  const [timeEntry, setTimeEntry] = useState<(LocalTimeResolution & { local: string }) | null>(null);
+  const [timeChoice, setTimeChoice] = useState<number | null>(null);
   const [status, setStatus] = useState<CatalogStatus | null>(null);
   const [selectedMetadata, setActiveSatellite] = useState<Satellite | undefined>();
   const [selected, setSelected] = useState('25544');
@@ -128,7 +136,7 @@ export function App() {
   }, [status?.bundle?.updating]);
 
   useEffect(() => {
-    if (!sheet) return;
+    if (!sheet && !timeEntry) return;
     const previous = document.activeElement as HTMLElement | null;
     const dialog = document.querySelector('.settings-dialog');
     const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button, input, select, a[href]') || []).filter(element => !element.hasAttribute('disabled'));
@@ -141,7 +149,7 @@ export function App() {
     };
     dialog?.addEventListener('keydown', trap as EventListener);
     return () => { dialog?.removeEventListener('keydown', trap as EventListener); previous?.focus(); };
-  }, [sheet]);
+  }, [sheet, Boolean(timeEntry)]);
 
   useEffect(() => {
     let frame = 0, previous = performance.now(), lastUpdate = previous;
@@ -224,13 +232,13 @@ export function App() {
   }, [tab, selected, observer.lat, observer.lon, observer.elevation_m, minElevation, visibilityMode, sunMaxAltitude, status?.revision]);
 
   useEffect(() => {
-    if (!sheet && !sidebarOpen && !inspectorOpen) return;
+    if (!sheet && !sidebarOpen && !inspectorOpen && !timeEntry) return;
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { setSheet(''); setSidebarOpen(false); setInspectorOpen(false); setPickingLocation(false); }
+      if (event.key === 'Escape') { setSheet(''); setSidebarOpen(false); setInspectorOpen(false); setPickingLocation(false); setTimeEntry(null); }
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [sheet, sidebarOpen, inspectorOpen]);
+  }, [sheet, sidebarOpen, inspectorOpen, timeEntry]);
 
   const filtered = satellites;
   const telemetry = reading ? { latitude: reading.latitude_deg, longitude: reading.longitude_deg,
@@ -239,12 +247,18 @@ export function App() {
   const elementAge = activeSatellite ? (now - Date.parse(activeSatellite.element_epoch)) / 86400000 : 0;
   const stale = Math.abs(elementAge) > 7;
   const favoritesCount = favorites.length;
-  const dayStart = Math.floor(now / 86400000) * 86400000;
+  const simulationDate = displayDate(now);
+  const day = useMemo(() => localDay(now, zone), [simulationDate, zone]);
   const positionsValid = snapshotCovers(snapshot, now, status?.revision) && Boolean(snapshot?.objects.length);
 
   function seek(value: number) {
     if (!Number.isFinite(value)) return;
     clock.current = value; setNow(value); setLive(false); setClockGeneration(previous => previous + 1);
+  }
+  function enterLocalTime(value: string) {
+    const result = resolveLocalTime(value, zone);
+    if (result.choices.length === 1) { seek(result.choices[0].instant); return; }
+    setTimeChoice(null); setTimeEntry({ ...result, local: value });
   }
   function selectSatellite(id: string) {
     setSelected(id); setSidebarOpen(false); setFocusToken(value => value + 1);
@@ -362,7 +376,7 @@ export function App() {
       {tab === 'overview' ? <>
         {failedSelected && <div className="notice error-notice"><AlertTriangle size={16} />{failedSelected.error}</div>}
         {orbital.readingError && <div className="notice error-notice" role="alert">{orbital.readingError}</div>}
-        <div className="reading-stamp"><span className={`status-dot ${!reading ? 'amber' : ''}`} /><span>{reading ? 'Exact sample' : 'Synchronizing reading'}</span><span className="mono" title={reading?.timestamp}>{reading ? `${utcTime(reading.timestamp)} UTC` : '--'}</span></div>
+        <div className="reading-stamp"><span className={`status-dot ${!reading ? 'amber' : ''}`} /><span>{reading ? 'Exact sample' : 'Synchronizing reading'}</span><span className="mono" title={reading ? `${displayDate(reading.timestamp)} / ${zone} / ${reading.timestamp}` : undefined}>{reading ? `${displayTime(reading.timestamp)} ${zoneLabel(reading.timestamp)}` : '--'}</span></div>
         <section className="parameter-section classification-readings"><h3>CLASSIFICATION</h3><dl>
           <div><dt>Object type</dt><dd>{OBJECT_TYPES[activeSatellite?.object_type || 'unknown']}</dd></div>
           <div><dt>Purpose</dt><dd>{(activeSatellite?.purposes?.length ? activeSatellite.purposes : ['unknown']).map(value => PURPOSES[value]).join(', ')}</dd></div>
@@ -385,7 +399,7 @@ export function App() {
           <div><dt>Orbit regime</dt><dd>{activeSatellite ? activeSatellite.period_minutes < 128 ? 'Low Earth orbit' : activeSatellite.period_minutes < 1000 ? 'Medium Earth orbit' : 'High Earth orbit' : '--'}</dd></div>
           <div><dt>Element age</dt><dd className={stale ? 'amber-text' : ''}>{Math.abs(elementAge).toFixed(1)}<span> days {elementAge < 0 ? 'ahead' : 'old'}</span></dd></div>
         </dl></section>
-        <section className="parameter-section"><h3>ELEMENT EPOCH</h3><div className="epoch-time mono">{activeSatellite ? utcDate(activeSatellite.element_epoch) : '--'}<span>{activeSatellite ? utcTime(activeSatellite.element_epoch) : '--'} UTC</span></div>
+        <section className="parameter-section"><h3>ELEMENT EPOCH</h3><div className="epoch-time mono">{activeSatellite ? displayDate(activeSatellite.element_epoch) : '--'}<span>{activeSatellite ? `${displayTime(activeSatellite.element_epoch)} ${zoneLabel(activeSatellite.element_epoch)}` : '--'}</span></div>
           {stale && <div className="notice"><AlertTriangle size={15} />Predictions use stale orbital elements.</div>}
         </section>
         <section className="observer-summary"><div><MapPin size={16} /><span>OBSERVER</span><button className="text-button" onClick={() => setTab('passes')}>Change<ChevronRight size={13} /></button></div><strong>{observer.name}</strong><span className="mono">{coordinate(observer.lat)} / {coordinate(observer.lon, false)}</span></section>
@@ -406,22 +420,22 @@ export function App() {
         <button className="primary-button full-width" onClick={predict} disabled={forecastBusy}>{forecastBusy ? <LoaderCircle size={15} className="spin" /> : <Radar size={15} />}Predict passes</button></div>
         <div className="forecast-heading"><h3>{visibilityMode === 'potentially_visible' ? 'VIEWING OPPORTUNITIES' : 'UPCOMING PASSES'}</h3><IconButton title="Export passes to calendar" disabled={!forecast || !forecastEntries(forecast).length || forecast.satellite_id !== selected} onClick={exportPasses}><Download size={15} /></IconButton></div>
         <div className="forecast-disclaimer"><span className="object-dot amber" />{visibilityMode === 'potentially_visible' ? 'Potentially visible / brightness & weather unknown' : forecast?.visibility_evaluated === false ? 'Geometric passes / illumination unavailable' : 'Geometric passes / sunlight & darkness checks'}</div>
-        {forecast && <span className="forecast-window">From {utcDate(forecast.start_utc)}, {utcTime(forecast.start_utc, false)} UTC</span>}
+        {forecast && <span className="forecast-window">From {displayDate(forecast.start_utc)}, {displayTime(forecast.start_utc, false)} {zoneLabel(forecast.start_utc)}</span>}
         {forecastBusy && <Loading text="Calculating passes" />}
         {forecastError && <div className="notice error-notice" role="alert">{forecastError}</div>}
         {forecast?.stale && <div className="notice"><AlertTriangle size={15} />Forecast uses stale orbital elements.</div>}
         {forecast && <ForecastResults key={`${forecast.satellite_id}-${forecast.start_utc}-${forecast.visibility_mode}`} forecast={forecast} observerName={observer.name} onNavigate={timestamp => navigateForecast(timestamp)} onGlobe={timestamp => navigateForecast(timestamp, true)} />}
       </>}
     </div>
-    <div className="inspector-footer"><span className="mono" title={reading?.timestamp}>{reading ? utcTime(reading.timestamp) : 'UPDATING'} UTC</span><span>ITRS / WGS84</span></div>
+    <div className="inspector-footer"><span className="mono" title={reading?.timestamp}>{reading ? `${displayTime(reading.timestamp)} ${zoneLabel(reading.timestamp)}` : 'UPDATING'}</span><span>ITRS / WGS84</span></div>
   </>;
 
-  return <div className="app-shell" data-simulation-utc={iso(now)} data-clock-generation={clockGeneration}>
+  return <div className="app-shell" data-simulation-utc={iso(now)} data-clock-generation={clockGeneration} data-timezone={zone}>
     <header className="app-header"><a className="brand" href="/" aria-label="Orbital command center"><Orbit size={30} strokeWidth={1.3} /><span>ORBITAL<small>COMMAND CENTER</small></span></a>
       <nav className="primary-nav" aria-label="Main navigation"><button className={view === 'mission' && tab === 'overview' ? 'active' : ''} onClick={() => { setView('mission'); setTab('overview'); }}><Globe2 size={15} />Mission control</button>
         <button className={view === 'mission' && tab === 'passes' ? 'active' : ''} onClick={() => { setView('mission'); setTab('passes'); setInspectorOpen(true); }}><Radar size={15} />Pass forecast</button>
         <button className={view === 'catalog' ? 'active' : ''} onClick={() => setView('catalog')}><SatelliteIcon size={15} />Catalog</button></nav>
-      <div className="header-meta"><button className="data-source" onClick={() => setSheet('data')}><span className={`status-dot ${status?.mode === 'snapshot' ? 'amber' : ''}`} /><span>{status?.mode === 'snapshot' ? 'DATA SNAPSHOT' : status?.mode === 'custom' ? 'LOCAL CATALOG' : 'CATALOG CONNECTED'}</span><ChevronRight size={12} /></button><div className="header-clock mono">{utcTime(now)}<span>UTC</span></div></div>
+      <div className="header-meta"><button className="data-source" onClick={() => setSheet('data')}><span className={`status-dot ${status?.mode === 'snapshot' ? 'amber' : ''}`} /><span>{status?.mode === 'snapshot' ? 'DATA SNAPSHOT' : status?.mode === 'custom' ? 'LOCAL CATALOG' : 'CATALOG CONNECTED'}</span><ChevronRight size={12} /></button><div className="header-clock mono" title={zone}>{displayTime(now)}<span>{zoneLabel(now)}</span></div></div>
     </header>
     <div className="workspace">
       <nav className="tool-rail" aria-label="Workspace tools"><IconButton title="Mission control" active={view === 'mission' && !favoritesOnly} onClick={() => { setView('mission'); setFavoritesOnly(false); }}><Globe2 size={21} /></IconButton>
@@ -459,22 +473,30 @@ export function App() {
       <aside className={`object-inspector ${inspectorOpen ? 'mobile-open' : ''}`} data-reading-utc={reading?.timestamp || ''} data-reading-id={reading?.satellite_id || ''} data-reading-revision={reading?.revision || ''}>{inspector}</aside>
     </div>
     <section className="timeline" aria-label="Simulation timeline"><div className="timeline-transport"><IconButton title={playing ? 'Pause simulation' : 'Play simulation'} active={playing} onClick={() => { if (playing && live) setLive(false); setPlaying(value => !value); }}>{playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}</IconButton>
-      <select aria-label="Playback speed" value={speed} onChange={event => { setSpeed(Number(event.target.value)); setLive(false); }}>{[1, 10, 30, 60].map(value => <option key={value} value={value}>{value}\u00d7</option>)}</select><div className="timeline-date" title="Set UTC date and time"><span>{utcDate(now)}</span><strong className="mono">{utcTime(now)}<small>UTC</small></strong><input className="compact-date-input" type="datetime-local" aria-label="Change simulation date" value={iso(now).slice(0, 16)} onClick={event => { try { event.currentTarget.showPicker(); } catch {} }} onChange={event => { if (event.target.value) seek(Date.parse(`${event.target.value}Z`)); }} /></div></div>
-      <div className="timeline-scrubber"><input type="range" aria-label="Simulation time" min={0} max={86399} step={1} value={Math.floor((now - dayStart) / 1000)} onChange={event => seek(dayStart + Number(event.target.value) * 1000)} style={{ '--progress': `${((now - dayStart) / 86400000) * 100}%` } as React.CSSProperties} /><div className="timeline-ticks">{['00:00', '06:00', '12:00', '18:00', '24:00'].map(label => <span key={label}>{label}</span>)}</div></div>
-      <div className="timeline-actions"><label className="date-control" title="Set UTC simulation date and time"><input type="datetime-local" aria-label="UTC simulation date and time" value={iso(now).slice(0, 16)} onChange={event => { if (event.target.value) seek(Date.parse(`${event.target.value}Z`)); }} /></label><button className="secondary-button replay-button" onClick={replay}><RotateCcw size={13} />Replay</button><button className={`live-button ${live ? 'active' : ''}`} onClick={goLive} aria-pressed={live}><Radio size={14} />Live</button></div>
+      <select aria-label="Playback speed" value={speed} onChange={event => { setSpeed(Number(event.target.value)); setLive(false); }}>{[1, 10, 30, 60].map(value => <option key={value} value={value}>{value}\u00d7</option>)}</select><div className="timeline-date" title={`Date and time in ${zone}`}><span>{displayDate(now)}</span><strong className="mono">{displayTime(now)}<small>{zoneLabel(now)}</small></strong><LocalDateTimeInput className="compact-date-input" label="Change simulation date" instant={now} zone={zone} onChange={enterLocalTime} /></div></div>
+      <div className="timeline-scrubber"><input type="range" aria-label="Simulation time" aria-valuetext={`${displayDate(now)} ${displayTime(now)} ${zoneLabel(now)}`} min={0} max={day.seconds - 1} step={1} value={Math.floor((now - day.start) / 1000)} onChange={event => seek(day.start + Number(event.target.value) * 1000)} style={{ '--progress': `${((now - day.start) / (day.end - day.start)) * 100}%` } as React.CSSProperties} /><div className="timeline-ticks">{day.ticks.map((tick, index) => <span key={index} title={`${displayDate(tick.timestamp)} ${zoneLabel(tick.timestamp)}`}>{tick.label}</span>)}</div></div>
+      <div className="timeline-actions"><label className="date-control" title={`Date and time in ${zone}`}><LocalDateTimeInput label="Simulation date and time" instant={now} zone={zone} onChange={enterLocalTime} /></label><button className="secondary-button replay-button" onClick={replay}><RotateCcw size={13} />Replay</button><button className={`live-button ${live ? 'active' : ''}`} onClick={goLive} aria-pressed={live}><Radio size={14} />Live</button></div>
     </section>
     <footer className="status-bar"><div><span className={`status-dot ${connectionError || !status ? 'amber' : ''}`} /><span>{connectionError ? 'Connection interrupted' : status ? 'Orbital engine ready' : 'Connecting to engine'}</span><span className="status-divider" /><span>{status?.count ?? '--'} catalog objects</span>{snapshot?.errors.length ? <span className="amber-text">{snapshot.errors.length} propagation errors</span> : null}</div><div><span className="mono">{view === 'mission' && fps ? fps : '--'} FPS</span><span className="status-divider" /><span>SGP4 / WGS84</span><button onClick={() => setSheet('data')}>Data & credits<ArrowUpRight size={11} /></button></div></footer>
     {sheet && <div className="modal-backdrop" onClick={() => setSheet('')}><section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={event => event.stopPropagation()}><div className="dialog-heading"><h2 id="dialog-title">{sheet === 'settings' ? 'Display settings' : 'Data & credits'}</h2><IconButton title="Close dialog" onClick={() => setSheet('')}><X size={19} /></IconButton></div>
       {sheet === 'settings' ? <div className="dialog-body">{[['grid', 'Geographic grid'], ['lighting', 'Day / night lighting'], ['trail', 'Selected orbital track']].map(([key, name]) => <label className="setting-row" key={key}><span>{name}</span><input type="checkbox" checked={preferences[key as keyof Preferences] as boolean} onChange={event => setPreferences(previous => ({ ...previous, [key]: event.target.checked }))} /></label>)}<label className="setting-row"><span>Rendering quality</span><select value={preferences.quality} onChange={event => setPreferences(previous => ({ ...previous, quality: event.target.value }))}><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
-        <label className="setting-row"><span>Globe object budget</span><select aria-label="Globe object budget" value={displayBudget} onChange={event => setDisplayBudget(Number(event.target.value))}>{[100, 500, 1000, 2000, 5000, 10000].map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label></div>
+        <label className="setting-row"><span>Globe object budget</span><select aria-label="Globe object budget" value={displayBudget} onChange={event => setDisplayBudget(Number(event.target.value))}>{[100, 500, 1000, 2000, 5000, 10000].map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label><TimezoneSettings /></div>
       : <div className="dialog-body"><div className="source-heading"><span className="status-dot amber" /><strong>{status?.mode === 'snapshot' ? 'Bundled orbital data' : status?.mode === 'custom' ? 'Local TLE catalog' : 'Cached orbital catalog'}</strong></div>
-        {status?.groups.map(source => <div className="source-row" key={source.id}><span>{source.name}</span><span>{utcDate(source.fetched_at)}<small>{utcTime(source.fetched_at)} UTC</small></span></div>)}
-        {status?.next_refresh_utc && <div className="source-row"><span>Next refresh eligible</span><span>{utcDate(status.next_refresh_utc)}<small>{utcTime(status.next_refresh_utc)} UTC</small></span></div>}
+        {status?.groups.map(source => <div className="source-row" key={source.id}><span>{source.name}</span><span>{displayDate(source.fetched_at)}<small>{displayTime(source.fetched_at)} {zoneLabel(source.fetched_at)}</small></span></div>)}
+        {status?.next_refresh_utc && <div className="source-row"><span>Next refresh eligible</span><span>{displayDate(status.next_refresh_utc)}<small>{displayTime(status.next_refresh_utc)} {zoneLabel(status.next_refresh_utc)}</small></span></div>}
         <p>{status?.offline ? 'Offline mode is enabled.' : 'GP downloads are cached for two hours.'} Element age is reported for each object.</p>{status?.last_error && <div className="notice">Upstream refresh unavailable. Retaining cached elements.</div>}
         <BundledData bundle={status?.bundle} busy={bundleBusy} error={bundleError} onUpdate={updateBundledData} />
         <div className="credit-links"><a href="https://celestrak.org/" target="_blank" rel="noreferrer">Orbital elements · CelesTrak<ArrowUpRight size={13} /></a><a href="https://threejs.org/" target="_blank" rel="noreferrer">Earth imagery · Three.js examples<ArrowUpRight size={13} /></a><a href="https://ssd.jpl.nasa.gov/planets/eph_export.html" target="_blank" rel="noreferrer">Solar ephemeris · NASA JPL DE421<ArrowUpRight size={13} /></a></div>
         <div className="dialog-footer"><span className="mono">REV {status?.revision.slice(0, 8) || '--'}</span><button className="secondary-button" onClick={() => { setSheet(''); replay(); }}><RotateCcw size={14} />Replay snapshot</button></div>
       </div>}
     </section></div>}
+    {timeEntry && <div className="modal-backdrop" onClick={() => setTimeEntry(null)}><section className="settings-dialog time-entry-dialog" role="dialog" aria-modal="true" aria-labelledby="time-entry-title" onClick={event => event.stopPropagation()}>
+      <div className="dialog-heading"><h2 id="time-entry-title">{timeEntry.error ? 'Time unavailable' : 'Repeated local time'}</h2><IconButton title="Close time dialog" onClick={() => setTimeEntry(null)}><X size={19} /></IconButton></div>
+      <div className="dialog-body"><p className="local-time-summary mono">{timeEntry.local.replace('T', ' ')}<span>{zone}</span></p>
+        {timeEntry.error ? <div className="notice error-notice" role="alert">{timeEntry.error}</div> : <>
+          <fieldset className="time-occurrences"><legend>Occurrence</legend>{timeEntry.choices.map(choice => <label key={choice.instant}><input type="radio" name="local-time-occurrence" checked={timeChoice === choice.instant} onChange={() => setTimeChoice(choice.instant)} /><span>{choice.label}</span></label>)}</fieldset>
+          <button className="primary-button" disabled={timeChoice === null} onClick={() => { if (timeChoice !== null) seek(timeChoice); setTimeEntry(null); }}><Check size={14} />Apply time</button>
+        </>}
+      </div></section></div>}
   </div>;
 }

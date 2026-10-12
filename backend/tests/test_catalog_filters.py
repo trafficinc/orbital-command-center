@@ -153,3 +153,24 @@ def test_large_index_pages_and_budget_without_loading_whole_catalog(service):
     assert subset["matching"] == 100
     display = index.search(DisplayQuery(budget=1000), "large", 1000)
     assert len(display["satellites"]) == 1000
+
+
+def test_provider_classifications_persist_separately_from_element_refresh(service, monkeypatch):
+    from backend.providers import PROVIDERS
+    provider = PROVIDERS["celestrak"]
+    future = max(datetime.fromisoformat(value.replace("Z", "+00:00")) for value in service.downloaded.values()) + timedelta(hours=3)
+    monkeypatch.setattr("backend.catalog.utcnow", lambda: future)
+    monkeypatch.setattr(provider, "fetch", lambda source: service.records[source.id])
+    assertion = {"satellite_id": "25544", "object_type": "rocket_body", "purposes": [],
+                 "source": {"name": "Synthetic conflict", "url": "https://example.org/classification"}, "classified_at": "2026-10-12"}
+    monkeypatch.setattr(provider, "classifications", lambda source: [assertion] if source.id == "stations" else [], raising=False)
+    service.offline = False
+    service.refresh()
+    assert service.last_error is None
+    assert service.satellite("25544")["satellite"]["classification_conflict"]
+    restored = CatalogService(service.path, service.data_path)
+    assert restored.satellite("25544")["satellite"]["classification_conflict"]
+    monkeypatch.delattr(provider, "classifications")
+    monkeypatch.setattr("backend.catalog.utcnow", lambda: future + timedelta(hours=3))
+    service.refresh()
+    assert service.satellite("25544")["satellite"]["classification_conflict"], "Orbital refresh must not erase classifications"

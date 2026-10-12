@@ -43,8 +43,10 @@ database. The Python assistant SDK is imported only by configured chat requests.
 
 Refreshes validate incoming records and update each successful source independently.
 Failure retains that source's existing records. SQLite keeps the last three snapshots
-per provider/group plus attempt timestamps. It does not store a spatial or vector index;
-search scans the active in-memory catalog.
+per provider/group plus attempt timestamps. Derived SQLite tables index object metadata,
+all source memberships, and purpose tags. Classification evidence has a separate query
+revision from the orbital revision. Browsing is paginated and virtualized; the globe
+uses an independently filtered, budgeted set. See [catalog filtering](catalog-filtering.md).
 
 `TLE_PATH` switches propagation to a local TLE catalog and disables upstream refresh
 and bundle publishing. Source-registry initialization still runs, so do not remove
@@ -132,6 +134,8 @@ establish real-world sighting accuracy.
 | [sources.py](../backend/sources.py) | Registry validation, cache identity, catalog revision |
 | [providers.py](../backend/providers.py) | Provider adapters and OMM payload bounds |
 | [catalog.py](../backend/catalog.py) | In-memory catalog, SQLite persistence, ingestion, job state |
+| [catalog_index.py](../backend/catalog_index.py) | Indexed filters, stable pagination, metadata revisions |
+| [classifications.py](../backend/classifications.py) | Validated type/purpose evidence and conflict merging |
 | [bundle.py](../backend/bundle.py) | Deterministic JSON, checksums, staging and rollback |
 | [orbits.py](../backend/orbits.py) | SGP4/Skyfield positions, tracks, pass events, metadata |
 | [sampling.py](../backend/sampling.py) | Adaptive position samples |

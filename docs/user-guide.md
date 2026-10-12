@@ -9,6 +9,15 @@ globe. Group filters and the watchlist narrow the displayed catalog; they do not
 download additional sources. The catalog table offers a JSON export of its filtered
 records. Stars in the catalog manage a browser-local watchlist.
 
+Open Filters to select multiple sources, object types and purposes, or numeric orbital
+ranges and freshness. Unknown is an explicit category; most starter objects are still
+unclassified. Categories combine with AND, choices within one category with OR.
+Sorting and previous/next arrows browse bounded pages. See [catalog filtering](catalog-filtering.md).
+
+The globe's object budget is in Display settings. Matching and displayed counts are
+separate; catalog pages do not limit the globe. Excluded selections stay pinned and
+inspectable. Classification source links and dates are in the inspector.
+
 The inspector reports latitude, longitude, altitude, inertial speed, element epoch,
 and observer geometry. Use **Locate object** to move the camera toward the selection.
 Dragging the globe changes the camera, not the observer's coordinates. Display

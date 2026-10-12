@@ -70,8 +70,9 @@ Optional assistant (installed and configured separately)
 
 Esbuild is sufficient for this client-side tool. Add Next.js only if server-rendered
 pages become a product requirement. SQLite stores raw OMM snapshots and acquisition/
-attempt times; catalog search scans in-memory satellite metadata. Aliases and indexed
-search are not implemented. A vector database adds little to orbital
+attempt times, plus indexed catalog metadata, memberships, purposes and classifications.
+Filtered search, pagination, virtualized lists and independent globe budgets are
+implemented; aliases are not. A vector database adds little to orbital
 lookup; defer semantic document retrieval until there is a document corpus.
 
 ### Rendering and time contract
@@ -120,8 +121,9 @@ Browser verification and performance measurements remain part of step 4.
 ### API expansion after the starter
 
 Catalog search, bounded position buffers, selected tracks, and source/bundle routes
-are implemented; see the [API guide](docs/api.md). Future work can add indexed search,
-aliases, and shared propagation caching where measured load warrants them.
+are implemented; see the [API guide](docs/api.md). Classified, revision-bound paginated
+queries and bounded position caches are also implemented. Future work can expand
+classification coverage, aliases and measured large-catalog performance.
 The optional assistant can extend its existing chat route with:
 
 - `POST /api/chat/stream` using fetch streaming with SSE framing. Emit `tool_start`,

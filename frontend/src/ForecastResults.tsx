@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, ChevronRight, Crosshair, Radar } from 'lucide-react';
 import type { Forecast, PassInterval, SkySample } from './types';
 import { forecastEntries, formatDuration, reasonLabels, skyPoint, windowEndLabel } from './forecast';
-import { utcDate, utcTime } from './utils';
+import { useTimezone } from './TimezoneContext';
 
 const skyColor = (point: SkySample) => point.potentially_visible === true ? '#57e0d0'
   : point.sunlit === false ? '#637184' : point.sunlit === true && point.observer_dark === false ? '#e8b76a' : '#ef87c6';
 
 function SkyPath({ interval, onGlobe }: { interval: PassInterval; onGlobe: (timestamp: string) => void }) {
+  const { time: displayTime, label: zoneLabel, date: displayDate } = useTimezone();
   const path = interval.sky_path;
   const initial = path.findIndex(point => point.timestamp === interval.best_moment.timestamp);
   const [index, setIndex] = useState(Math.max(initial, 0));
@@ -35,7 +36,7 @@ function SkyPath({ interval, onGlobe }: { interval: PassInterval; onGlobe: (time
       <circle cx={selected.x} cy={selected.y} r="4" fill={skyColor(sample)} stroke="#edf4f6" strokeWidth="1" />
     </svg>
     <input type="range" aria-label="Sky path time" min="0" max={path.length - 1} step="1" value={index} onChange={event => setIndex(Number(event.target.value))} />
-    <div className="sky-readout"><span className="mono">{utcTime(sample.timestamp)} UTC</span><span>{sample.elevation_deg.toFixed(1)}{'\u00b0'} / {Math.round(sample.azimuth_deg)}{'\u00b0'} az</span></div>
+    <div className="sky-readout"><span className="mono" title={`${displayDate(sample.timestamp)} / ${sample.timestamp}`}>{displayTime(sample.timestamp)} {zoneLabel(sample.timestamp)}</span><span>{sample.elevation_deg.toFixed(1)}{'\u00b0'} / {Math.round(sample.azimuth_deg)}{'\u00b0'} az</span></div>
     <div className="sky-legend">{path.every(point => point.sunlit === null) ? <span><i style={{ background: '#ef87c6' }} />Illumination unknown</span> : <><span><i style={{ background: '#57e0d0' }} />Potentially visible</span><span><i style={{ background: '#e8b76a' }} />Sky too bright</span><span><i style={{ background: '#637184' }} />Shadow</span>{path.some(point => point.sunlit && point.observer_dark && !point.potentially_visible) && <span><i style={{ background: '#ef87c6' }} />Below elevation limit</span>}</>}</div>
     <button className="secondary-button full-width" onClick={() => onGlobe(sample.timestamp)}><Crosshair size={13} />View on globe</button>
   </section>;
@@ -44,6 +45,7 @@ function SkyPath({ interval, onGlobe }: { interval: PassInterval; onGlobe: (time
 export function ForecastResults({ forecast, observerName, onNavigate, onGlobe }: {
   forecast: Forecast; observerName: string; onNavigate: (timestamp: string) => void; onGlobe: (timestamp: string) => void;
 }) {
+  const { time: displayTime, date: displayDate, label: zoneLabel } = useTimezone();
   const entries = useMemo(() => forecastEntries(forecast), [forecast]);
   const [selectedKey, setSelectedKey] = useState('');
   const selected = entries.find(entry => entry.key === selectedKey) || entries[0];
@@ -58,8 +60,9 @@ export function ForecastResults({ forecast, observerName, onNavigate, onGlobe }:
         : pass.visibility_status === 'partial' ? `${pass.viewing_windows.length} partial viewing window${pass.viewing_windows.length === 1 ? '' : 's'}`
         : pass.visibility_status === 'full' ? 'Sunlit satellite / dark sky' : 'Illumination not evaluated';
       return <button className={`pass-row ${entry.key === selected?.key ? 'active' : ''}`} key={entry.key} aria-pressed={entry.key === selected?.key} onClick={() => { setSelectedKey(entry.key); onNavigate(interval.best_moment.timestamp); }}>
-        <span className="pass-number">{String(index + 1).padStart(2, '0')}</span><span className="pass-copy"><strong>{utcTime(interval.start_utc)}<ArrowRight size={11} />{utcTime(interval.end_utc)}<small>UTC</small></strong>
-          <span>{formatDuration(interval.duration_seconds)} / {interval.start_direction} <ArrowRight size={10} /> {interval.end_direction}</span><span>{utcDate(interval.start_utc)}{pass.clipped_start || pass.clipped_end ? ' / partial forecast' : ''}</span><span className={`pass-explanation ${window ? 'viewing' : ''}`}>{explanation}</span>
+        <span className="pass-number">{String(index + 1).padStart(2, '0')}</span><span className="pass-copy"><strong>{displayTime(interval.start_utc)}<ArrowRight size={11} />{displayTime(interval.end_utc)}</strong>
+          <span className="pass-zone">{zoneLabel(interval.start_utc)}{zoneLabel(interval.end_utc) !== zoneLabel(interval.start_utc) ? ` to ${zoneLabel(interval.end_utc)}` : ''}</span>
+          <span>{formatDuration(interval.duration_seconds)} / {interval.start_direction} <ArrowRight size={10} /> {interval.end_direction}</span><span>{displayDate(interval.start_utc)}{displayDate(interval.end_utc) !== displayDate(interval.start_utc) ? ` to ${displayDate(interval.end_utc)}` : ''}{pass.clipped_start || pass.clipped_end ? ' / partial forecast' : ''}</span><span className={`pass-explanation ${window ? 'viewing' : ''}`}>{explanation}</span>
         </span><span className="pass-elevation">{Math.round(interval.best_moment.elevation_deg)}{'\u00b0'}<small>max</small></span><ChevronRight size={13} />
       </button>;
     })}

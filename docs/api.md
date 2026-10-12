@@ -24,9 +24,14 @@ for request validation. Requests and responses use JSON except frontend assets.
 | `GET /api/sources` | Registry entries, including disabled sources |
 | `GET /api/satellites` | Array of active satellite metadata |
 | `GET /api/catalog` | `{revision, satellites}` with optional search/filter |
+| `POST /api/catalog/search` | Indexed classified filters and revision-bound pages |
+| `POST /api/catalog/display` | Independent, bounded globe display set |
+| `GET /api/catalog/{id}` | Selected metadata and classification evidence |
 | `POST /api/catalog/refresh` | Schedule eligible background refresh; return current status |
 
 Catalog accepts `query` (maximum 100 characters) and `group` (internal source ID).
+It now returns bounded pages: `limit` defaults to 200 (max 500), and `cursor` continues
+results. See [catalog filtering](catalog-filtering.md) for POST filters and counts.
 Search matches names and IDs case-insensitively. Unknown groups return no matches.
 `/api/satellites` returns an array, unlike the wrapped catalog response.
 

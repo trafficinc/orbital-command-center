@@ -117,7 +117,7 @@ class CatalogService:
         else:
             for group, records in self.records.items():
                 for record in records:
-                    key = str(record["NORAD_CAT_ID"])
+                    key = str(int(record["NORAD_CAT_ID"]))
                     if group not in memberships[key]:
                         memberships[key].append(group)
         self.index.replace(self.catalog.list_satellites(), memberships, classifications, self.catalog.revision, classification_revision)

@@ -11,13 +11,20 @@
     "test:forecast": "node scripts/test-forecast.mjs",
     "test:orbital": "node scripts/test-orbital.mjs",
     "test:bundle": "node scripts/test-bundle.mjs",
-    "test:sources": "node scripts/test-sources.mjs"
+    "test:sources": "node scripts/test-sources.mjs",
+    "test:catalog": "node scripts/test-catalog.mjs",
+    "benchmark:catalog": "node scripts/benchmark-catalog.mjs",
+    "test:timezone": "node scripts/test-timezone.mjs"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
     "lucide-react": "0.468.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "three": "0.180.0"
+  },
+  "overrides": {
+    "@js-temporal/polyfill": { "jsbi": "4.3.2" }
   },
   "devDependencies": {
     "@types/react": "19.2.2",

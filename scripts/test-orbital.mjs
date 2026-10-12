@@ -107,3 +107,13 @@ assert(needsBuffer(irregular, epoch, 'r1', '25544', true, 60, 2));
   assert.equal(h.controller.state().reading, null, 'Unmounted controllers ignore responses');
 }
 console.log('Passed orbital interpolation, exact clock, request cadence, delayed responses, seeks, observer changes, pause, 60x prefetch, and revision checks.');
+
+{
+  const h = harness(), first = { ...input, satelliteIds: ['25544', '20580'] };
+  h.tick(first, 0); h.buffers[0].resolve(snapshot(h.buffers[0])); await flush();
+  const next = { ...input, satelliteIds: ['25544', '48274'] };
+  h.tick(next, 10); h.tick(next, 110);
+  assert.equal(h.buffers.length, 2, 'Filter changes request new objects even when previous time coverage is valid');
+  assert.deepEqual(h.buffers[1].request.satellite_ids, next.satelliteIds);
+  h.controller.dispose();
+}
