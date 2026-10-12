@@ -14,7 +14,10 @@
     "test:sources": "node scripts/test-sources.mjs",
     "test:catalog": "node scripts/test-catalog.mjs",
     "benchmark:catalog": "node scripts/benchmark-catalog.mjs",
-    "test:timezone": "node scripts/test-timezone.mjs"
+    "test:timezone": "node scripts/test-timezone.mjs",
+    "test:startup": "node scripts/test-startup.mjs",
+    "test:earth": "node scripts/test-earth.mjs",
+    "test:browser:earth": "node scripts/browser-earth.mjs"
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",

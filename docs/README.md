@@ -10,6 +10,8 @@ and forecasts. AI is an optional backend add-on, not a dependency of tracking.
 | --- | --- |
 | Install and run the app | [Project README](../README.md#quick-start) |
 | Explore objects and forecast a pass | [User guide](user-guide.md) |
+| Choose local time and handle daylight saving | [Timezones](timezones.md) |
+| Improve close-up globe clarity and tune quality | [Earth rendering](earth-rendering.md) |
 | Understand the architecture and calculations | [How it works](architecture.md) |
 | Add, disable, or publish a data source | [Data sources](data-sources.md) |
 | Filter large catalogs by type or purpose | [Catalog filtering](catalog-filtering.md) |

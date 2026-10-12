@@ -22,6 +22,9 @@ The inspector reports latitude, longitude, altitude, inertial speed, element epo
 and observer geometry. Use **Locate object** to move the camera toward the selection.
 Dragging the globe changes the camera, not the observer's coordinates. Display
 settings control the grid, day/night lighting, selected track, and rendering quality.
+Balanced loads 4K Earth detail when zoomed in; High can load 8K on supported GPUs.
+Low keeps lightweight 2K imagery. See [Earth rendering](earth-rendering.md) for
+loading, fallback, and memory details.
 On narrower screens, use the catalog button and selected-object summary to open the
 collapsible panels.
 
@@ -86,8 +89,10 @@ favorable viewing conditions.
 - **Calendar:** `.ics` events for the active forecast mode. Geometric mode exports
   full passes; viewing mode exports individual usable windows with their limitations.
 
-All calculations and displayed simulation times use UTC. Calendar applications may
-display event times in your local timezone.
+Calculations and exports use UTC. Display settings lets you choose a presentation
+timezone, default UTC. Date entry and the day scrubber then follow that zone without
+changing existing instants. See [timezones](timezones.md) for repeated/nonexistent
+local times. Calendar applications may display UTC events in their own timezone.
 
 ## Data controls and persistence
 

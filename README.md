@@ -9,6 +9,7 @@ location. The complete tracking workflow runs without AI packages or API keys.
 Start with the [documentation index](docs/README.md), or go directly to:
 
 - [User guide](docs/user-guide.md): tracking, playback, observer settings, forecasts, and exports.
+- [Timezones](docs/timezones.md): UTC defaults, browser-local preferences, local date entry, and daylight-saving transitions.
 - [How it works](docs/architecture.md): data flow, SGP4, coordinate frames, interpolation, and exact readings.
 - [Data sources](docs/data-sources.md): add/disable sources, provider adapters, cache behavior, and bundled releases.
 - [Catalog filtering](docs/catalog-filtering.md): indexed queries, type/purpose evidence, virtualized pages, and globe budgets.
@@ -43,7 +44,7 @@ different Python executable. On Windows, set it to `.venv/Scripts/python.exe`.
 - Textured Earth with Sun-driven day/night lighting and GPU-interpolated satellite positions.
 - Satellite search, orbital-group filters, watchlist, and an exportable catalog table.
 - Canvas selection, camera controls, selected-object telemetry, and a sampled orbital track.
-- UTC timeline with pause/play, playback speeds, date selection, snapshot replay, and live time.
+- Timezone-selectable timeline (UTC default), pause/play, playback speeds, date selection, replay, and live time.
 - Observer city presets, coordinates, globe picking, and browser geolocation.
 - Geometric and potentially visible pass forecasts with elevation/darkness thresholds, sky paths, pass-time navigation, and calendar export.
 - Persistent display settings and watchlist; data sources, age, and offline status are visible.
@@ -70,6 +71,9 @@ Offline mode uses cached or bundled data and local Earth textures and solar
 ephemerides. **Replay** sets simulation time near the ISS element epoch. An old
 snapshot automatically starts near its epoch rather than at current UTC. **Live**
 selects current wall-clock time; it does not imply newly downloaded elements.
+
+Zoomed-in Earth detail loads locally at 4K in Balanced quality and up to 8K in
+High quality, with GPU-aware fallbacks. See [Earth rendering](docs/earth-rendering.md).
 
 Set `TLE_PATH` to import a local fixed-width 2-line or named 3-line catalog, then
 restart the server. The historical `backend/data/demo.tle` remains a January 2014
@@ -265,6 +269,7 @@ npm run test:orbital
 npm run test:bundle
 npm run test:sources
 npm run test:catalog
+npm run test:timezone
 .venv/bin/python -m pytest backend/tests -q
 ```
 

@@ -100,7 +100,8 @@ export function App() {
   const criteria = useMemo(() => filterRequest(filters, query, favoritesOnly ? favorites : null, filterAsOf), [filters, query, favoritesOnly, favorites, filterAsOf]);
   const catalogData = useCatalog(criteria, status?.catalog_revision, displayBudget, refreshStatus);
   const satellites = catalogData.page?.satellites || [];
-  const displayReady = catalogData.display?.catalog_revision === status?.catalog_revision;
+  const displayReady = !!status?.catalog_revision && !!catalogData.display &&
+    catalogData.display.catalog_revision === status.catalog_revision;
   const globeSatellites = useMemo(() => {
     const rows = displayReady ? catalogData.display!.satellites : [];
     return activeSatellite && !rows.some(row => row.satellite_id === selected) ? [...rows, activeSatellite] : rows;
@@ -486,7 +487,7 @@ export function App() {
         {status?.next_refresh_utc && <div className="source-row"><span>Next refresh eligible</span><span>{displayDate(status.next_refresh_utc)}<small>{displayTime(status.next_refresh_utc)} {zoneLabel(status.next_refresh_utc)}</small></span></div>}
         <p>{status?.offline ? 'Offline mode is enabled.' : 'GP downloads are cached for two hours.'} Element age is reported for each object.</p>{status?.last_error && <div className="notice">Upstream refresh unavailable. Retaining cached elements.</div>}
         <BundledData bundle={status?.bundle} busy={bundleBusy} error={bundleError} onUpdate={updateBundledData} />
-        <div className="credit-links"><a href="https://celestrak.org/" target="_blank" rel="noreferrer">Orbital elements · CelesTrak<ArrowUpRight size={13} /></a><a href="https://threejs.org/" target="_blank" rel="noreferrer">Earth imagery · Three.js examples<ArrowUpRight size={13} /></a><a href="https://ssd.jpl.nasa.gov/planets/eph_export.html" target="_blank" rel="noreferrer">Solar ephemeris · NASA JPL DE421<ArrowUpRight size={13} /></a></div>
+        <div className="credit-links"><a href="https://celestrak.org/" target="_blank" rel="noreferrer">Orbital elements · CelesTrak<ArrowUpRight size={13} /></a><a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer">Earth imagery · Solar System Scope / INOVE (resized)<ArrowUpRight size={13} /></a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">Earth imagery license · CC BY 4.0<ArrowUpRight size={13} /></a><a href="https://ssd.jpl.nasa.gov/planets/eph_export.html" target="_blank" rel="noreferrer">Solar ephemeris · NASA JPL DE421<ArrowUpRight size={13} /></a></div>
         <div className="dialog-footer"><span className="mono">REV {status?.revision.slice(0, 8) || '--'}</span><button className="secondary-button" onClick={() => { setSheet(''); replay(); }}><RotateCcw size={14} />Replay snapshot</button></div>
       </div>}
     </section></div>}

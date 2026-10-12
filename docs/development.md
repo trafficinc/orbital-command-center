@@ -18,7 +18,8 @@ artifacts/      generated test bundles and screenshots, ignored
 
 Use [Quick start](../README.md#quick-start). Core Python's recorded dependency set
 is in `backend/requirements.lock.txt`; broader ranges in `requirements.txt` support
-intentional upgrades. Node dependencies use `package.json` and its lockfile.
+intentional upgrades. Node dependencies are declared in `package.json`; the Temporal
+polyfill is pinned, with a JSBI transitive override for the verified version.
 `npm run dev` builds once and watches Python files. Rebuild frontend edits; restart
 for registry/environment changes. Do not commit generated builds or caches.
 
@@ -39,6 +40,9 @@ npm run test:orbital
 npm run test:bundle
 npm run test:sources
 npm run test:catalog
+npm run test:timezone
+npm run test:startup
+npm run test:earth
 .venv/bin/python -m pytest backend/tests -q
 ```
 
@@ -54,6 +58,9 @@ npm run test:catalog
 | `test:bundle` | Enabled/disabled, pending, saved, and error UI states |
 | `test:sources` | Large batching, concurrency, cancellation, revision/coverage integrity |
 | `test:catalog` | Classification controls, fixed-row virtualization, filtered requests and pagination |
+| `test:timezone` | Presentation, UTC invariants, DST gaps/folds, civil-day lengths, persistence fallback |
+| `test:startup` | Full initial app render before status/catalog availability |
+| `test:earth` | Texture tiers, filtering, single-flight loading, GPU limits, failure and disposal |
 
 Use `CATALOG_BENCH_OBJECTS=100000 npm run benchmark:catalog` for temporary synthetic
 metadata/index measurements, not browser FPS or SGP4 benchmarks. Backend

@@ -6,13 +6,18 @@
 | `backend/data/visual.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=json | Real bright-object GP records |
 | `backend/data/gps.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=gps-ops&FORMAT=json | Real operational GPS GP records |
 | `backend/data/demo.tle` | https://rhodesmill.org/skyfield/earth-satellites.html | Historical ISS reference fixture, January 2014 |
-| `frontend/public/assets/earth-day.jpg` | https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg | Earth imagery from Three.js examples |
-| `frontend/public/assets/earth-night.png` | https://threejs.org/examples/textures/planets/earth_lights_2048.png | Earth night imagery from Three.js examples |
+| `frontend/public/assets/earth-day*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Day Map, CC BY 4.0; original 8K and resized 4K/2K derivatives |
+| `frontend/public/assets/earth-night-*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Night Map, CC BY 4.0; resized 4K/2K derivatives |
+| `frontend/public/assets/earth-night.png` | https://threejs.org/examples/textures/planets/earth_lights_2048.png | Legacy Three.js examples asset, no longer rendered |
 | `backend/data/de421.bsp` | https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp | NASA JPL DE421 ephemeris; solar lighting direction |
 
 Retain these attributions with redistributed assets. CelesTrak's update policy
 is https://celestrak.org/usage-policy.php. Snapshot data is not a substitute for
 current elements; acquisition time and element epoch are separate fields.
+
+Earth imagery is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+See [full attribution and modifications](frontend/public/assets/EARTH-ATTRIBUTION.md)
+and [rendering policies](docs/earth-rendering.md).
 
 The frontend uses Three.js (MIT), React (MIT), and Lucide icons (ISC).
 Skyfield and SGP4 supply orbital calculations; their installed packages contain

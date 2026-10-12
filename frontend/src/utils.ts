@@ -17,12 +17,6 @@ export function displayName(sat?: Satellite) {
 }
 
 export const iso = (ms: number) => new Date(ms).toISOString();
-export const utcTime = (value: string | number, seconds = true) => new Date(value).toLocaleTimeString('en-GB', {
-  timeZone: 'UTC', hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}),
-});
-export const utcDate = (value: string | number) => new Date(value).toLocaleDateString('en-GB', {
-  timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric',
-});
 export const coordinate = (value: number, latitude = true) => `${Math.abs(value).toFixed(2)}\u00b0 ${value >= 0 ? (latitude ? 'N' : 'E') : (latitude ? 'S' : 'W')}`;
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

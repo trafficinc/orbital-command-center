@@ -57,6 +57,7 @@ the default registry or required bundles when using this override.
 | Quantity | Convention |
 | --- | --- |
 | Request timestamps | Timezone required; the UI uses UTC |
+| Display/date entry | User-selected IANA zone, default UTC; convert local entry to a UTC instant |
 | Positions and tracks | Earth-fixed ITRS / ECEF, kilometers |
 | Three.js mapping | `(x,y,z)` becomes `(x,z,-y) / 6378.137` |
 | Inspector speed | GCRS inertial velocity magnitude, km/s |
@@ -69,6 +70,10 @@ Keep acquisition time, element epoch, simulation time, and exact sample time dis
 Acquisition time describes when records were obtained; element epoch describes the
 orbital elements' reference instant. The `stale` flag uses a seven-day age threshold.
 It is an illustrative warning, not an orbital-accuracy guarantee.
+
+Display timezone is a browser-local context, independent of observer and propagation.
+Temporal handles date-entry ambiguity and local-day boundaries; APIs and exact reading
+comparisons stay UTC. See [timezones](timezones.md).
 
 ## Smooth motion and exact readings
 

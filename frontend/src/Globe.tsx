@@ -7,6 +7,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { MutableRefObject } from 'react';
 import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } from './types';
 import { exactAtClock, objectBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
+import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
 
 const EARTH_RADIUS = 6378.137;
 const toVector = (xyz: number[]) => new THREE.Vector3(xyz[0], xyz[2], -xyz[1]).divideScalar(EARTH_RADIUS);
@@ -61,13 +62,14 @@ export function Globe(props: Props) {
     controls.rotateSpeed = 0.6;
     controls.zoomSpeed = 0.65;
 
-    let disposed = false;
-    const manager = new THREE.LoadingManager(() => { if (!disposed) setAssetsLoaded(true); });
-    manager.onError = () => { if (!disposed) setError('Earth texture could not be loaded.'); };
+    let disposed = false, baseReady = false, baseFailed = false;
+    const manager = new THREE.LoadingManager(() => { if (!disposed && !baseFailed) { baseReady = true; setAssetsLoaded(true); } });
+    manager.onError = () => { baseFailed = true; if (!disposed) setError('Earth texture could not be loaded.'); };
     const loader = new THREE.TextureLoader(manager);
-    const day = loader.load('/assets/earth-day.jpg'), night = loader.load('/assets/earth-night.png');
-    day.colorSpace = night.colorSpace = THREE.SRGBColorSpace;
-    day.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const onBaseLoad = (texture: THREE.Texture) => { if (disposed) texture.dispose(); };
+    const day = loader.load('/assets/earth-day.jpg', onBaseLoad), night = loader.load('/assets/earth-night-2k.jpg', onBaseLoad);
+    configureEarthTexture(day, renderer.capabilities.getMaxAnisotropy());
+    configureEarthTexture(night, renderer.capabilities.getMaxAnisotropy());
     const earthMaterial = new THREE.ShaderMaterial({
       uniforms: { dayMap: { value: day }, nightMap: { value: night },
         sunDirection: { value: new THREE.Vector3(1, 0.3, 1).normalize() }, lighting: { value: 1 } },
@@ -84,7 +86,15 @@ export function Globe(props: Props) {
           #include <colorspace_fragment>
         }`,
     });
-    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), earthMaterial);
+    const detailLoader = new THREE.TextureLoader();
+    container.dataset.earthTextureWidth = '2048';
+    const earthDetails = new EarthDetailTextures({ day, night }, renderer.capabilities.maxTextureSize,
+      renderer.capabilities.getMaxAnisotropy(), url => detailLoader.loadAsync(url), (pair, width) => {
+        earthMaterial.uniforms.dayMap.value = pair.day;
+        earthMaterial.uniforms.nightMap.value = pair.night;
+        container.dataset.earthTextureWidth = String(width);
+      });
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), earthMaterial);
     scene.add(earth);
     const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.018, 64, 48), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.BackSide,
@@ -93,7 +103,7 @@ export function Globe(props: Props) {
           vView=normalize(cameraPosition-world.xyz);gl_Position=projectionMatrix*viewMatrix*world;}`,
       fragmentShader: `varying vec3 vNormal;varying vec3 vView;
         void main(){float rim=pow(max(0.0,1.0-abs(dot(normalize(vNormal),normalize(vView)))),3.0);
-          gl_FragColor=vec4(0.25,0.58,0.85,rim*0.44);}`,
+          gl_FragColor=vec4(0.25,0.58,0.85,rim*0.3);}`,
     }));
     scene.add(atmosphere);
 
@@ -226,8 +236,7 @@ export function Globe(props: Props) {
       const delta = Math.min((real - lastFrame) / 1000, 0.1); lastFrame = real;
       if (lastQuality !== current.preferences.quality) {
         lastQuality = current.preferences.quality;
-        const cap = lastQuality === 'high' ? 2 : lastQuality === 'low' ? 1 : 1.5;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap)); resize();
+        renderer.setPixelRatio(earthPixelRatio(lastQuality, window.devicePixelRatio)); resize();
         pointMaterial.uniforms.pointSize.value = 3.5 * renderer.getPixelRatio();
       }
       grid.visible = current.preferences.grid;
@@ -335,6 +344,7 @@ export function Globe(props: Props) {
         if (camera.position.distanceTo(focusTarget) < 0.002) focusTarget = null;
       }
       controls.update(delta);
+      if (baseReady) earthDetails.update(current.preferences.quality, camera.position.length());
       renderer.render(scene, camera);
       count++;
       if (real - fpsStart > 1500) { current.onFps(Math.round(count * 1000 / (real - fpsStart))); count = 0; fpsStart = real; }
@@ -350,7 +360,7 @@ export function Globe(props: Props) {
         const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
         materials.forEach(material => material.dispose());
       });
-      day.dispose(); night.dispose(); renderer.dispose(); renderer.domElement.remove();
+      earthDetails.dispose(); day.dispose(); night.dispose(); renderer.dispose(); renderer.domElement.remove();
     };
   }, []);
 
