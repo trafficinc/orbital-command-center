@@ -32,16 +32,23 @@ database. The Python assistant SDK is imported only by configured chat requests.
 1. `CatalogService` loads and validates `backend/data/sources.json`.
 2. Every enabled source must have a regular bundled OMM JSON file and a timezone-aware
    acquisition date in `manifest.json`. This requirement also applies with a populated cache.
-3. The latest SQLite snapshot takes precedence over that source's bundled records.
+3. Manual mode (default) reads that source's bundled records. Auto mode instead
+   gives the latest SQLite snapshot precedence over the bundle.
    Disabled sources are not loaded, refreshed, or used for bundle updates.
 4. `OrbitCatalog.from_omm` builds Skyfield satellite objects. Overlapping NORAD IDs
    are deduplicated; the first enabled source in registry order owns an object.
 5. A catalog revision hashes records and enabled source configuration. Registry order,
    labels, and colors therefore participate in invalidating frontend state.
-6. Unless offline or using `TLE_PATH`, a background thread checks refresh eligibility
+6. In auto mode, unless offline or using `TLE_PATH`, a background thread checks refresh eligibility
    every minute. Each provider/group has a two-hour cooldown, including failed attempts.
 
 Refreshes validate incoming records and update each successful source independently.
+The manual CLI reserves provider cooldowns in the same database, validates selected
+downloads, and publishes through the staged bundle writer. Selected updates leave
+other source files unchanged. Manual startup ignores orbital snapshot precedence,
+so a backend restart reliably loads newly committed bundles. CLI and API bundle
+saves share a filesystem lock; an older running instance cannot overwrite a
+manifest changed by the CLI. The CLI is a local maintainer command, not an API route.
 Failure retains that source's existing records. SQLite keeps the last three snapshots
 per provider/group plus attempt timestamps. Derived SQLite tables index object metadata,
 all source memberships, and purpose tags. Classification evidence has a separate query

@@ -60,6 +60,8 @@ def sources():
 
 @app.post("/api/catalog/refresh")
 def refresh(background: BackgroundTasks):
+    if service().update_mode == "manual":
+        return service().status()
     background.add_task(service().refresh)
     return service().status()
 

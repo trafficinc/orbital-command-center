@@ -19,6 +19,7 @@ loads `.env` files. Export variables in the launching shell; do not commit secre
 | `PORT` | 8000 | Dev server port |
 | `PYTHON_BIN` | `.venv/bin/python` if present, otherwise `python3` | Dev/test Python executable |
 | `ORBIT_OFFLINE` | Disabled | Exact value `1` prevents catalog downloads |
+| `ORBIT_UPDATE_MODE` | `manual` | `manual` reads committed JSON without background refresh/cache precedence; `auto` enables cache-first background refresh |
 | `ORBIT_CACHE_PATH` | `backend/.cache/catalog.sqlite3` | Persistent cache database path |
 | `TLE_PATH` | Unset | Active local TLE catalog instead of OMM propagation |
 | `ORBIT_ALLOW_BUNDLE_UPDATE` | Disabled | Exact value `1` enables local bundle publication |
@@ -39,8 +40,11 @@ internet access; offline runtime assumes packages are already installed.
 
 ## Offline and local TLE catalogs
 
-Offline mode uses the latest cache, then bundled records. It does not force bundle-only
-loading or make data fresh. Earth textures and DE421 are local. To test shipped data,
+Manual mode (the default) reads committed bundles even when an older/different cache
+exists. Restart after `npm run data:update -- --all` to load changed files. Auto mode
+uses the latest cache, then bundled records; `ORBIT_OFFLINE=1` disables network access
+but does not change that auto-mode precedence or make data fresh. Offline also blocks
+CLI downloads, while `--validate-only` remains available. Earth textures and DE421 are local. To test shipped data,
 choose a previously unused cache path rather than deleting your normal cache.
 
 ```sh
@@ -129,9 +133,13 @@ needs matching initial records and provenance. See [data sources](data-sources.m
 
 ### Refresh does nothing
 
-Check offline/custom mode, `next_refresh_utc`, and `last_error` in status. Failed
+Check `update_mode` first: manual mode (default) returns status without downloading
+or reloading files. Stop the backend, run `npm run data:update -- --all`, and restart.
+Use `ORBIT_UPDATE_MODE=auto` to opt into the older background workflow. Also check
+offline/custom mode, `next_refresh_utc`, and `last_error` in status. Failed
 attempts also start cooldown. A normal refresh changes cache/runtime data, not
-committed JSON. Registry changes require restart; bundles need the maintainer action.
+committed JSON. Registry and bundle-file changes require restart. In manual mode,
+the opt-in bundle button saves current local records without a network refresh.
 
 ### Bundle button missing or publication fails
 

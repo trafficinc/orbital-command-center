@@ -14,6 +14,7 @@ and forecasts. AI is an optional backend add-on, not a dependency of tracking.
 | Improve close-up globe clarity and tune quality | [Earth rendering](earth-rendering.md) |
 | Understand the architecture and calculations | [How it works](architecture.md) |
 | Add, disable, or publish a data source | [Data sources](data-sources.md) |
+| Find new groups and import/upload their starter data | [Group discovery and Weather walkthrough](data-sources.md#where-to-find-satellite-groups) |
 | Filter large catalogs by type or purpose | [Catalog filtering](catalog-filtering.md) |
 | Call the backend directly | [API reference](api.md) |
 | Configure, run offline, or troubleshoot | [Operations](operations.md) |

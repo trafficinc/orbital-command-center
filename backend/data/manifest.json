@@ -1,26 +1,80 @@
 {
   "checksums": {
+    "galileo.json": "1a8ddf4ccb3155223f26170bf679ad767e6f4ebda2d608187a680341ed50ad7e",
     "gps.json": "aad2a8af90592aa7ed63ac7994df07c6f53348bef51b76f9fe9fa47825067594",
+    "oneweb.json": "e8b5f44d247f30bb79b224864bdfa45676a6c82f22fd3acf771bc8d1c5173c98",
+    "science.json": "4c219f0826f12dcbdab7305a93092dfa203fdaa00e5b55957777b4df85dcb112",
+    "starlink.json": "efaea2ddb1d804b0c5863d34307a8585be3005edd0794f101ef04c4f592770be",
     "stations.json": "19091a67a2be6c4bb12147d8861525d0d3ba909c7c073cde39e1301a8c2c28a7",
-    "visual.json": "f4e11e04e04ed709d8b24f85f27e49b8890f3b3932aa34edfa9b6254c0eb39b8"
+    "visual.json": "f4e11e04e04ed709d8b24f85f27e49b8890f3b3932aa34edfa9b6254c0eb39b8",
+    "weather.json": "a3ac8e0d8374b33d10d754b1f3820ba62fc5c039f0fe82a047e5b04a59f4cead"
   },
   "counts": {
+    "galileo": 31,
     "gps-ops": 32,
+    "oneweb": 651,
+    "science": 46,
+    "starlink": 11125,
     "stations": 22,
-    "visual": 156
+    "visual": 156,
+    "weather": 73
   },
-  "downloaded_at": "2026-10-11T16:18:17.007685+00:00",
+  "downloaded_at": "2026-10-15T20:04:12.981490+00:00",
   "downloads": {
+    "galileo": "2026-10-15T19:19:00.446539+00:00",
     "gps-ops": "2026-10-11T16:18:17.007685+00:00",
+    "oneweb": "2026-10-15T20:04:12.981490+00:00",
+    "science": "2026-10-15T19:19:00.930405+00:00",
+    "starlink": "2026-10-15T20:04:09.980123+00:00",
     "stations": "2026-10-11T16:18:16.256509+00:00",
-    "visual": "2026-10-11T16:18:16.643578+00:00"
+    "visual": "2026-10-11T16:18:16.643578+00:00",
+    "weather": "2026-10-15T19:19:00.236847+00:00"
   },
   "groups": [
+    "galileo",
+    "gps-ops",
+    "science",
     "stations",
     "visual",
-    "gps-ops"
+    "weather",
+    "starlink",
+    "oneweb"
   ],
   "provider": "CelesTrak",
-  "revision": "5e5f8c8cd75f970d",
-  "updated_at": "2026-10-11T17:53:44.864973+00:00"
+  "providers": {
+    "galileo": {
+      "group": "galileo",
+      "provider": "celestrak"
+    },
+    "gps-ops": {
+      "group": "gps-ops",
+      "provider": "celestrak"
+    },
+    "oneweb": {
+      "group": "oneweb",
+      "provider": "celestrak"
+    },
+    "science": {
+      "group": "science",
+      "provider": "celestrak"
+    },
+    "starlink": {
+      "group": "starlink",
+      "provider": "celestrak"
+    },
+    "stations": {
+      "group": "stations",
+      "provider": "celestrak"
+    },
+    "visual": {
+      "group": "visual",
+      "provider": "celestrak"
+    },
+    "weather": {
+      "group": "weather",
+      "provider": "celestrak"
+    }
+  },
+  "revision": "8be0f3f2a5fd7a51",
+  "updated_at": "2026-10-15T20:04:13.160790+00:00"
 }

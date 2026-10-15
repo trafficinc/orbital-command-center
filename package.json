@@ -23,7 +23,8 @@
     "test:browser:recovery": "node scripts/browser-recovery.mjs",
     "test:night-ground": "node scripts/test-night-ground.mjs",
     "smoke:offline": "node scripts/smoke-offline.mjs",
-    "check:release": "node scripts/check-release.mjs"
+    "check:release": "node scripts/check-release.mjs",
+    "data:update": "node scripts/data-update.mjs"
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",

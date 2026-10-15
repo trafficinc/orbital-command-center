@@ -15,6 +15,7 @@ from backend.models import CatalogQuery, DisplayQuery
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORBIT_UPDATE_MODE", "auto")
     monkeypatch.setenv("ORBIT_OFFLINE", "1")
     monkeypatch.delenv("TLE_PATH", raising=False)
     data = tmp_path / "data"

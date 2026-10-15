@@ -55,22 +55,42 @@ different Python executable. On Windows, set it to `.venv/Scripts/python.exe`.
 ## Data and offline operation
 
 The repository includes real CelesTrak OMM snapshots for space stations, bright
-objects, and operational GPS satellites, including objects attached to stations.
+objects, operational GPS, Weather, Galileo, Space/Earth Science, Starlink, and
+OneWeb, including objects attached to stations. Enable or disable their existing
+entries in `backend/data/sources.json`.
 No synthetic production satellites are added. `backend/data/manifest.json` records
 acquisition dates and counts for the shipped data, separately from each object's
 element epoch. These values change when maintainers publish a new bundle.
 
-The backend refreshes these groups in a background thread when eligible, at most
-once per two-hour interval, including failed attempts. SQLite preserves the latest
-three snapshots per group and refresh timestamps in `backend/.cache/`. Network
-failure keeps the last usable catalog. The default cache supports one server
-process; distributed ingestion coordination is outside v1.
+The default `ORBIT_UPDATE_MODE=manual` loads committed JSON without background
+downloads; cached orbital records cannot hide manually updated bundles. Stop the
+backend, update explicitly, and restart it:
+
+```sh
+npm run data:update -- --list
+npm run data:update -- --validate-only
+npm run data:update -- --source stations
+npm run data:update -- --all
+```
+
+`--source` can be repeated; downloads require enabled sources. `--all` selects only
+enabled sources. Read-only validation can target disabled starter bundles too.
+Updates preserve acquisition times on cooldown, validate propagation before saving,
+and leave unselected bundles untouched. See [manual data commands](docs/data-sources.md#manual-data-commands).
+
+For the previous cache-first background workflow, start with
+`ORBIT_UPDATE_MODE=auto npm run dev`. Refreshes occur at most once per two-hour
+interval, including failed attempts, coordinated with CLI updates through the same
+SQLite attempts table. SQLite retains the latest three snapshots per provider/group
+in `backend/.cache/`. Stop the server before CLI maintenance; distributed runtime
+ingestion coordination remains outside v1.
 
 ```sh
 ORBIT_OFFLINE=1 npm run dev
 ```
 
-Offline mode uses cached or bundled data and local Earth textures and solar
+Offline mode blocks downloads, including the CLI (validation still works). Manual
+mode uses bundles; auto mode uses cache-first fallback. Both use local Earth textures and solar
 ephemerides. **Replay** sets simulation time near the ISS element epoch. An old
 snapshot automatically starts near its epoch rather than at current UTC. **Live**
 selects current wall-clock time; it does not imply newly downloaded elements.
@@ -115,7 +135,8 @@ your existing development server, then enable this local-only action:
 ORBIT_ALLOW_BUNDLE_UPDATE=1 npm run dev
 ```
 
-Open **Data & credits**, choose **Update bundled data**, and confirm. The job
+Open **Data & credits**, choose **Update bundled data**, and confirm. In manual
+mode this validates/saves the loaded bundles without downloads. In auto mode it
 refreshes eligible groups using the existing two-hour provider cooldown, validates
 all orbital records and propagation near their epochs, and saves every enabled
 source's declared bundle file and `backend/data/manifest.json`. The default files
@@ -140,6 +161,12 @@ Do not enable it on public deployments or reverse-proxy it to untrusted clients.
 The destination paths are fixed; callers cannot choose files to overwrite.
 
 ## Source configuration
+
+For collection links and a complete download/import/upload walkthrough, see
+[where to find satellite groups](docs/data-sources.md#where-to-find-satellite-groups)
+and the [Weather example](docs/data-sources.md#import-and-share-a-group-weather-example).
+There is no browser file-upload button; new groups are added through the bundled
+JSON files, registry, and manifest before using Update bundled data.
 
 `backend/data/sources.json` is the single source registry. The backend reads it at
 startup and supplies names and colors to the UI. No frontend mappings need editing.
@@ -237,7 +264,7 @@ The tracker covers Earth-orbiting objects, not JWST or collision-risk assessment
 | `POST /api/catalog/display` | Filtered globe set with an explicit display budget |
 | `GET /api/catalog/{id}` | Selected metadata and classification evidence |
 | `GET /api/satellites` | Catalog metadata |
-| `POST /api/catalog/refresh` | Request a background refresh respecting cooldown |
+| `POST /api/catalog/refresh` | Auto mode: request cooldown-respecting refresh; manual mode: return current status |
 | `POST /api/catalog/bundle` | Opt-in local maintainer job to update bundled JSON; status in `/api/status` |
 | `POST /api/positions` | Adaptive position buffers, sampled Sun directions, per-object errors; legacy two-point mode retained |
 | `GET /api/satellites/{id}/position?timestamp=...` | Exact propagated coordinates; optional observer geometry |

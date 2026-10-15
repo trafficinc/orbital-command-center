@@ -27,9 +27,14 @@ for request validation. Requests and responses use JSON except frontend assets.
 | `POST /api/catalog/search` | Indexed classified filters and revision-bound pages |
 | `POST /api/catalog/display` | Independent, bounded globe display set |
 | `GET /api/catalog/{id}` | Selected metadata and classification evidence |
-| `POST /api/catalog/refresh` | Schedule eligible background refresh; return current status |
+| `POST /api/catalog/refresh` | Auto mode schedules eligible refresh; manual mode returns status without downloading |
 
 Catalog accepts `query` (maximum 100 characters) and `group` (internal source ID).
+Status reports `update_mode: "manual"` or `"auto"`. Manual is the default, uses
+repository JSON, and has no scheduled refresh (`next_refresh_utc` is null). Use
+the local [data updater](data-sources.md#manual-data-commands) and restart to load
+new bundles. Registry discovery includes optional disabled sources, while active
+`groups` and catalog queries include only enabled ones.
 It now returns bounded pages: `limit` defaults to 200 (max 500), and `cursor` continues
 results. See [catalog filtering](catalog-filtering.md) for POST filters and counts.
 Search matches names and IDs case-insensitively. Unknown groups return no matches.

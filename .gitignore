@@ -9,5 +9,7 @@ __pycache__/
 node_modules/
 dist/
 backend/.cache/
+backend/data/.bundle-update.lock
+backend/data/.bundle-*/
 artifacts/
 

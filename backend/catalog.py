@@ -16,9 +16,9 @@ from backend.sources import catalog_revision, load_sources
 from backend.providers import PROVIDERS, validate_omm_payload
 from backend.classifications import Classification, ClassificationBundle, load_classifications, merge_classifications
 from backend.catalog_index import CatalogIndex
+from backend.updates import REFRESH_SECONDS, bundle_update_lock, claim_refresh
 
 DATA = Path(__file__).parent / "data"
-REFRESH_SECONDS = 7200
 
 
 def utcnow():
@@ -42,6 +42,9 @@ class CatalogService:
         self.stop_event = threading.Event()
         self.thread = None
         self.offline = os.getenv("ORBIT_OFFLINE") == "1"
+        self.update_mode = os.getenv("ORBIT_UPDATE_MODE", "manual")
+        if self.update_mode not in {"manual", "auto"}:
+            raise ValueError("ORBIT_UPDATE_MODE must be manual or auto")
         self.updating = False
         self.last_error = None
         self.custom = os.getenv("TLE_PATH")
@@ -80,9 +83,10 @@ class CatalogService:
             with self.connect() as db:
                 row = db.execute("SELECT fetched_at, payload FROM snapshots WHERE group_name=? ORDER BY fetched_at DESC LIMIT 1", (source.cache_key,)).fetchone()
                 attempt = db.execute("SELECT attempted_at FROM attempts WHERE group_name=?", (source.cache_key,)).fetchone()
-            self.records[group] = json.loads(row[1]) if row else bundle_records
-            self.downloaded[group] = row[0] if row else acquired
-            self.origins[group] = "cache" if row else "bundled"
+            use_cache = row is not None and self.update_mode == "auto"
+            self.records[group] = json.loads(row[1]) if use_cache else bundle_records
+            self.downloaded[group] = row[0] if use_cache else acquired
+            self.origins[group] = "cache" if use_cache else "bundled"
             self.attempts[group] = attempt[0] if attempt else self.downloaded[group]
         self.rebuild()
 
@@ -165,6 +169,7 @@ class CatalogService:
             return {
                 "mode": "custom" if self.custom else "snapshot" if all(v == "bundled" for v in self.origins.values()) else "cached",
                 "offline": self.offline, "updating": self.updating,
+                "update_mode": self.update_mode,
                 "last_error": self.last_error, "revision": self.catalog.revision,
                 "catalog_revision": self.index.revision,
                 "count": len(self.catalog.satellites),
@@ -172,7 +177,7 @@ class CatalogService:
                 "server_time": utcnow().isoformat(),
                 "groups": groups,
                 "sources": [source.model_dump() for source in self.source_registry],
-                "next_refresh_utc": None if self.custom or self.offline else min(
+                "next_refresh_utc": None if self.custom or self.offline or self.update_mode == "manual" else min(
                     datetime.fromisoformat(value.replace("Z", "+00:00")) + timedelta(seconds=REFRESH_SECONDS)
                     for value in self.attempts.values()).isoformat(),
                 "assistant_enabled": bool(os.getenv("OPENAI_MODEL") and os.getenv("OPENAI_API_KEY")),
@@ -196,7 +201,10 @@ class CatalogService:
 
     def update_bundle(self):
         try:
-            self.refresh(bundle_update=True)
+            with bundle_update_lock(self.data_path):
+                if json.loads((self.data_path / "manifest.json").read_text()) != self.bundle_manifest:
+                    raise RuntimeError("Bundled data changed on disk. Restart the backend before saving again.")
+                self.refresh(bundle_update=True)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             with self.lock:
                 self.bundle_error = ("Bundle files could not be written. Check repository permissions."
@@ -207,7 +215,7 @@ class CatalogService:
             self.bundle_lock.release()
 
     def refresh(self, *, bundle_update=False):
-        if self.custom or (self.offline and not bundle_update):
+        if self.custom or ((self.offline or self.update_mode == "manual") and not bundle_update):
             return
         if not self.refresh_lock.acquire(blocking=False):
             if bundle_update:
@@ -218,17 +226,15 @@ class CatalogService:
                 self.updating = True
             errors = []
             attempted = False
-            for group in (() if self.offline else self.sources):
+            for group in (() if self.offline or self.update_mode == "manual" else self.sources):
                 source = self.sources[group]
                 now = utcnow()
-                previous = datetime.fromisoformat(self.attempts[group].replace("Z", "+00:00"))
-                if (now - previous).total_seconds() < REFRESH_SECONDS:
+                with self.connect() as db:
+                    claimed, attempt = claim_refresh(db, source.cache_key, self.attempts[group], now)
+                self.attempts[group] = attempt
+                if not claimed:
                     continue
                 attempted = True
-                attempt = now.isoformat()
-                with self.connect() as db:
-                    db.execute("INSERT OR REPLACE INTO attempts VALUES (?, ?)", (source.cache_key, attempt))
-                self.attempts[group] = attempt
                 try:
                     records = validate_omm_payload(PROVIDERS[source.provider].fetch(source))
                     OrbitCatalog.from_omm({group: records}, "validation", f"{source.provider}_omm")
@@ -263,7 +269,7 @@ class CatalogService:
             self.refresh_lock.release()
 
     def start(self):
-        if self.offline or self.custom:
+        if self.offline or self.custom or self.update_mode == "manual":
             return
         def run():
             while not self.stop_event.is_set():

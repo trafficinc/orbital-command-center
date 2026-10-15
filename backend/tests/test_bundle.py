@@ -18,6 +18,7 @@ GROUPS = list(BUNDLE_FILES)
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORBIT_UPDATE_MODE", "auto")
     monkeypatch.setenv("ORBIT_ALLOW_BUNDLE_UPDATE", "1")
     monkeypatch.delenv("TLE_PATH", raising=False)
     monkeypatch.delenv("ORBIT_OFFLINE", raising=False)
@@ -49,7 +50,7 @@ def test_offline_bundle_works_from_empty_cache_and_preserves_acquisition_dates(s
     update(service)
     assert service.bundle_error is None
     manifest = json.loads((service.data_path / "manifest.json").read_text())
-    assert {group: datetime.fromisoformat(value) for group, value in manifest["downloads"].items()} == {
+    assert {group: datetime.fromisoformat(manifest["downloads"][group]) for group in GROUPS} == {
         group: datetime.fromisoformat(value.replace("Z", "+00:00")) for group, value in acquisition_dates.items()}
     assert manifest["updated_at"] == "2030-01-01T00:00:00+00:00"
     for group, name in BUNDLE_FILES.items():
@@ -69,6 +70,7 @@ def test_offline_bundle_works_from_empty_cache_and_preserves_acquisition_dates(s
 
 def test_downloads_use_existing_refresh_and_cooldown(service, monkeypatch):
     requests = []
+    optional_dates = {group: date for group, date in service.bundle_manifest["downloads"].items() if group not in GROUPS}
 
     def get(url, **kwargs):
         group = kwargs["params"]["GROUP"]
@@ -80,7 +82,8 @@ def test_downloads_use_existing_refresh_and_cooldown(service, monkeypatch):
     update(service)
     assert service.bundle_error is None
     assert requests == list(GROUPS)
-    assert all(date == "2030-01-01T00:00:00+00:00" for date in service.bundle_manifest["downloads"].values())
+    assert all(service.bundle_manifest["downloads"][group] == "2030-01-01T00:00:00+00:00" for group in GROUPS)
+    assert {group: service.bundle_manifest["downloads"][group] for group in optional_dates} == optional_dates
     assert all(row["OBJECT_NAME"].endswith(" refreshed") for row in json.loads((service.data_path / "stations.json").read_text()))
     update(service)
     assert requests == list(GROUPS), "Saving a bundle must not bypass provider cooldown"

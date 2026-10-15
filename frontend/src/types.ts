@@ -65,6 +65,7 @@ export type Observer = { lat: number; lon: number; name: string; elevation_m?: n
 export type Preferences = { grid: boolean; lighting: boolean; trail: boolean; quality: string;
   relief?: boolean; geography?: boolean; coverage?: boolean; nightGroundClarity?: number };
 export type CatalogStatus = {
+  update_mode?: 'manual' | 'auto';
   mode: string;
   offline: boolean;
   updating: boolean;

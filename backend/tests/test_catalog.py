@@ -14,6 +14,7 @@ GROUPS = {source.id: source.name for source in load_sources(DATA / "sources.json
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORBIT_UPDATE_MODE", "auto")
     monkeypatch.delenv("TLE_PATH", raising=False)
     monkeypatch.delenv("ORBIT_OFFLINE", raising=False)
     return CatalogService(tmp_path / "catalog.sqlite3")

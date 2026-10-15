@@ -3,6 +3,21 @@
 Status: local release candidate, not a published or visually signed-off release.
 This is the stopping point for current feature work. See [CHANGELOG.md](../CHANGELOG.md).
 
+## Manual Data Update Follow-Up
+
+On 2026-10-15, added manual bundle-first startup, the local data updater, shared
+cooldown/write protection, and disabled Weather/Galileo/Science starter bundles.
+The original three sources remain enabled. The new records were downloaded from
+CelesTrak and validated near their element epochs; acquisition times and hashes
+are in the manifest. Current CLI tests cover bootstrap, partial-source updates,
+rollback, failure/cooldown reuse, locks, validation and cache precedence. Re-run
+`npm run check:release` passed for this follow-up: 107 backend tests passed, one
+optional SDK test skipped, all frontend suites/type checks/build passed, and the
+fresh-cache offline smoke passed. Optional starter hashes/propagation were also
+validated. Browser launch remained blocked by SIGABRT/EPERM.
+The verification table below records
+the earlier release-preparation run, not a new clean install of every follow-up.
+
 ## Verification Record
 
 Checks performed on 2026-10-12 with macOS ARM64, Node 22.22.2 and Python 3.13.

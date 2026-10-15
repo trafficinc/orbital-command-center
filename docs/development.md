@@ -61,6 +61,7 @@ npm run test:night-ground
 | Backend visibility | Illumination transitions, clipping, observer geometry |
 | Backend catalog/sources | Persistence, cooldown, configuration, overlaps, adapters, large requests |
 | Backend bundle | Authorization, failure retention, staging/rollback, offline releases |
+| Backend data updater | Source selection, disabled/list/validation behavior, bootstrap, partial writes, failed retries, shared cooldown/locks, manual cache precedence |
 | Backend agent | Optional dispatch without relying on a live provider |
 | `test:forecast` | API-backed rendering, sky projection, calendar output |
 | `test:orbital` | Clock matching, cadence, delayed responses, seek/pause, revisions |

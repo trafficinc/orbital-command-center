@@ -5,6 +5,11 @@
 | `backend/data/stations.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=json | Real OMM GP records; acquisition time in manifest.json |
 | `backend/data/visual.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=json | Real bright-object GP records |
 | `backend/data/gps.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=gps-ops&FORMAT=json | Real operational GPS GP records |
+| `backend/data/weather.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=weather&FORMAT=json | Weather GP starter records |
+| `backend/data/galileo.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=galileo&FORMAT=json | Galileo GP starter records |
+| `backend/data/science.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=science&FORMAT=json | Science GP starter records |
+| `backend/data/starlink.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=json | Real Starlink GP records; acquisition time in manifest.json |
+| `backend/data/oneweb.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=oneweb&FORMAT=json | Real OneWeb GP records; acquisition time in manifest.json |
 | `backend/data/demo.tle` | https://rhodesmill.org/skyfield/earth-satellites.html | Historical ISS reference fixture, January 2014 |
 | `frontend/public/assets/earth-day*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Day Map, CC BY 4.0; original 8K and resized 4K/2K derivatives |
 | `frontend/public/assets/earth-night-*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Night Map, CC BY 4.0; resized 4K/2K derivatives |

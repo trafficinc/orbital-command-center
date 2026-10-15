@@ -27,6 +27,51 @@
       "group": "gps-ops",
       "bundle_file": "gps.json",
       "enabled": true
+    },
+    {
+      "id": "weather",
+      "name": "Weather satellites",
+      "color": "#82c89a",
+      "provider": "celestrak",
+      "group": "weather",
+      "bundle_file": "weather.json",
+      "enabled": true
+    },
+    {
+      "id": "galileo",
+      "name": "Galileo navigation",
+      "color": "#e6d778",
+      "provider": "celestrak",
+      "group": "galileo",
+      "bundle_file": "galileo.json",
+      "enabled": true
+    },
+    {
+      "id": "science",
+      "name": "Space and Earth science",
+      "color": "#ef87c6",
+      "provider": "celestrak",
+      "group": "science",
+      "bundle_file": "science.json",
+      "enabled": true
+    },
+    {
+      "id": "starlink",
+      "name": "Starlink constellation",
+      "color": "#6ecdf5",
+      "provider": "celestrak",
+      "group": "starlink",
+      "bundle_file": "starlink.json",
+      "enabled": true
+    },
+    {
+      "id": "oneweb",
+      "name": "OneWeb constellation",
+      "color": "#f29b71",
+      "provider": "celestrak",
+      "group": "oneweb",
+      "bundle_file": "oneweb.json",
+      "enabled": true
     }
   ]
 }

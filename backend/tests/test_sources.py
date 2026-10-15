@@ -13,6 +13,7 @@ from backend.providers import PROVIDERS
 
 @pytest.fixture
 def data(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORBIT_UPDATE_MODE", "auto")
     directory = tmp_path / "data"
     directory.mkdir()
     for name in ["sources.json", "manifest.json", "stations.json", "visual.json", "gps.json"]:
