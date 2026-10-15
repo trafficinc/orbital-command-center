@@ -81,7 +81,7 @@ def test_upstream_failure_retains_snapshot_and_limits_retries(service, monkeypat
     revision = service.catalog.revision
     service.refresh()
     service.refresh()
-    assert len(requests) == 3
+    assert len(requests) == len(GROUPS)
     assert service.catalog.revision == revision
     assert service.status()["last_error"]
     assert not service.status()["updating"]

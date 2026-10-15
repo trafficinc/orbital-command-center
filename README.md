@@ -70,8 +70,12 @@ backend, update explicitly, and restart it:
 npm run data:update -- --list
 npm run data:update -- --validate-only
 npm run data:update -- --source stations
+npm run data:update -- --source starlink --source oneweb
 npm run data:update -- --all
 ```
+
+The Starlink/OneWeb command updates just those two local constellation bundles.
+Stop the backend before running it, then restart to load the updated files.
 
 `--source` can be repeated; downloads require enabled sources. `--all` selects only
 enabled sources. Read-only validation can target disabled starter bundles too.

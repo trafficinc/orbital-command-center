@@ -18,6 +18,11 @@ def setup(tmp_path, monkeypatch):
     directory.mkdir()
     for path in DATA.glob("*.json"):
         shutil.copy2(path, directory / path.name)
+    registry_path = directory / "sources.json"
+    registry = json.loads(registry_path.read_text())
+    for source in registry["sources"]:
+        source["enabled"] = source["id"] in {"stations", "visual", "gps-ops"}
+    registry_path.write_text(json.dumps(registry))
     for key in ["ORBIT_OFFLINE", "ORBIT_UPDATE_MODE", "TLE_PATH"]:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ORBIT_CACHE_PATH", str(tmp_path / "cache.sqlite3"))

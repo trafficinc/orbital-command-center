@@ -18,6 +18,9 @@ def data(tmp_path, monkeypatch):
     directory.mkdir()
     for name in ["sources.json", "manifest.json", "stations.json", "visual.json", "gps.json"]:
         shutil.copy2(DATA / name, directory / name)
+    configure(directory, lambda value: value.update(sources=[
+        source for source in value["sources"] if source["id"] in {"stations", "visual", "gps-ops"}
+    ]))
     monkeypatch.delenv("TLE_PATH", raising=False)
     monkeypatch.setenv("ORBIT_OFFLINE", "1")
     monkeypatch.setenv("ORBIT_ALLOW_BUNDLE_UPDATE", "1")
@@ -159,6 +162,9 @@ def test_changed_provider_group_does_not_reuse_old_cache(data):
     with original.connect() as db:
         db.execute("INSERT INTO snapshots VALUES (?, ?, ?)", ("stations", "2090-01-01T00:00:00Z", json.dumps(original.records["stations"])))
     configure(data, lambda value: value["sources"][0].update(group="different-stations"))
+    manifest = json.loads((data / "manifest.json").read_text())
+    manifest.setdefault("providers", {})["stations"] = {"provider": "celestrak", "group": "different-stations"}
+    (data / "manifest.json").write_text(json.dumps(manifest))
     restored = open_service(data)
     assert restored.origins["stations"] == "bundled"
     assert restored.downloaded["stations"] == original.downloaded["stations"]
@@ -173,6 +179,9 @@ def test_adapter_extension_does_not_change_orbital_engine(data, monkeypatch):
             return rows
     monkeypatch.setitem(PROVIDERS, "fixture", Provider())
     configure(data, lambda value: value["sources"][0].update(provider="fixture", group="station-feed"))
+    manifest = json.loads((data / "manifest.json").read_text())
+    manifest.setdefault("providers", {})["stations"] = {"provider": "fixture", "group": "station-feed"}
+    (data / "manifest.json").write_text(json.dumps(manifest))
     service = open_service(data)
     service.offline = False
     future = datetime(2090, 1, 1, tzinfo=timezone.utc)

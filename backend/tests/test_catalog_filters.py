@@ -22,6 +22,11 @@ def service(tmp_path, monkeypatch):
     data.mkdir()
     for name in ["sources.json", "manifest.json", "stations.json", "visual.json", "gps.json", "classifications.json"]:
         shutil.copy2(DATA / name, data / name)
+    registry_path = data / "sources.json"
+    registry = json.loads(registry_path.read_text())
+    registry["sources"] = [source for source in registry["sources"]
+                           if source["id"] in {"stations", "visual", "gps-ops"}]
+    registry_path.write_text(json.dumps(registry))
     return CatalogService(tmp_path / "cache.sqlite3", data)
 
 
