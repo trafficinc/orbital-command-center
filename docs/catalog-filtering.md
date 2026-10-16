@@ -6,8 +6,9 @@
 
 SQLite indexes catalog metadata when orbital data is rebuilt. Search returns bounded
 pages; lists/tables virtualize fixed-height rows with overscan. The globe receives a
-separate display set from the same filters, independent of the current page. Settings
-offers a 100-10000 object budget, default 2000. Counts distinguish total, matching, and
+separate display set from the same filters, independent of the current page. The
+catalog sidebar's **Globe limit** and Display settings offer a 100-10000 object
+budget, default 2000. Counts distinguish loaded, matching, and successfully sampled
 displayed objects. A budget limit is explicit, not a silent catalog truncation. Selection
 can be pinned in addition to the budget and remains inspectable outside filters.
 
@@ -95,6 +96,8 @@ Page limits may change without invalidating the cursor.
 `POST /api/catalog/display` takes the same filters plus `budget` (100-10000), not a
 cursor/page limit. It returns bounded metadata, `displayed` and `truncated`. The client
 propagates only that set plus pinned selection, in 1000-ID batches.
+The API's `displayed` is the number of selected metadata records; the UI's
+**Displayed** count excludes failed propagation and expired orbital buffers.
 `GET /api/catalog/{id}` independently loads selection metadata.
 Legacy GET catalog now returns a bounded page (default 200, max 500) and supports
 `query`, `group`, `limit`, `cursor`. `GET /api/satellites` remains an unpaged legacy
@@ -119,3 +122,7 @@ The benchmark uses temporary, synthetic metadata and measures index construction
 a filtered 200-row query, and response size. It does not measure SGP4 throughput or
 browser rendering, and does not claim 60 FPS for 100000 objects. Large ingestion/startup
 cost and public request-rate controls remain important.
+
+For real bundled-data API timings and desktop/mobile browser measurements, see
+[performance](performance.md). Bulk propagation has its own bounded worker queue,
+separate from interactive readings, catalog queries and forecasts.

@@ -115,6 +115,16 @@ first batch. Complete batches must agree on revision, UTC coverage, and frame be
 being merged. One failed batch cancels siblings; object-level propagation errors
 remain part of a successful batch response.
 
+Bulk sampling runs in a dedicated one-worker executor, admitting at most four
+outstanding jobs per process. This leaves the interactive API thread pool available
+for exact readings, search and forecasts. Disconnect/task cancellation is cooperative
+between sampled objects, and partial results are never cached. Exhausted admission
+returns a retryable 503. Pure-Python SGP4 still shares CPU/GIL capacity with interactive
+work. See [performance](performance.md) for measurements and limits.
+
+During startup, validated per-source orbital objects are reused when assembling
+the final catalog, preserving first-source ownership without a second model build.
+
 ## Forecasts
 
 Skyfield finds rise, culmination, and set events above an elevation threshold. Passes

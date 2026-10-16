@@ -2,6 +2,11 @@
 
 ## Unreleased - Initial Local Release Candidate
 
+- Large-catalog startup reuses validated SGP4 models. Bulk sampling has a bounded
+  dedicated worker and cooperative cancellation, leaving interactive API capacity
+  available. Catalog counts distinguish loaded, matching and sampled display sets,
+  with a globe-limit control beside the filters. Real-bundle API and desktop/mobile
+  browser benchmark tools record timings without claiming unverified rendering FPS.
 - Manual bundle-first updates are now the default. `npm run data:update` supports
   listing, per-source/all-enabled downloads, offline validation and bootstrap;
   opt into the earlier automatic workflow with `ORBIT_UPDATE_MODE=auto`.

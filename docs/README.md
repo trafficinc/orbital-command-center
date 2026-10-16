@@ -16,6 +16,7 @@ and forecasts. AI is an optional backend add-on, not a dependency of tracking.
 | Add, disable, or publish a data source | [Data sources](data-sources.md) |
 | Find new groups and import/upload their starter data | [Group discovery and Weather walkthrough](data-sources.md#where-to-find-satellite-groups) |
 | Filter large catalogs by type or purpose | [Catalog filtering](catalog-filtering.md) |
+| Tune the globe limit and measure large catalogs | [Performance](performance.md) |
 | Call the backend directly | [API reference](api.md) |
 | Configure, run offline, or troubleshoot | [Operations](operations.md) |
 | Change code and verify it | [Development](development.md) |
@@ -27,7 +28,7 @@ and forecasts. AI is an optional backend add-on, not a dependency of tracking.
 - A sunlight-and-darkness window is potentially visible, not a guaranteed sighting.
 - Brightness, weather, terrain, and collision probability are not calculated.
 - Deep-space objects such as JWST are outside the Earth-orbiting SGP4 workflow.
-- Large-catalog batching is implemented; a 10,000-object rendering benchmark is not.
+- Real-data API and browser benchmark tools are implemented; 10,000-object browser FPS remains unverified here.
 - Public hosting needs additional security and operational work.
 
 For future work, see [the roadmap](../PLAN.md). For asset provenance, see

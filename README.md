@@ -323,6 +323,12 @@ npm run test:night-ground
 .venv/bin/python -m pytest backend/tests -q
 ```
 
+For real bundled-data startup, filtering, propagation and inspector-latency
+measurements, run `npm run benchmark:orbital`. With the app running,
+`npm run test:browser:catalog` measures desktop/mobile display budgets and checks
+large-catalog workflows. See [performance and display counts](docs/performance.md)
+for commands, measurement limits, and targets. The default globe limit stays 2,000.
+
 With the app running, browser QA exercises desktop and mobile views, canvas
 pixels, motion, camera dragging, search, forecast modes, darkness controls, sky paths,
 exports, and display settings:

@@ -6,7 +6,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { MutableRefObject } from 'react';
 import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } from './types';
-import { exactAtClock, objectBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
+import { exactAtClock, sampleBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
 import { nightGroundParameters, NIGHT_GROUND_GLSL } from './night-ground';
 import { EARTH_RADIUS, earthVector as toVector, surfaceVector, markerStyle, worldUnitsPerPixel,
@@ -209,6 +209,7 @@ export function Globe(props: Props) {
     let focusTarget: THREE.Vector3 | null = null;
     let activePoints: Snapshot['objects'] = [];
     let sampleIndices: number[] = [];
+    let selectedIndex = -1, previousSelection = '';
     let previousSnapshot: Snapshot | null = null;
     let previousSatellites: Satellite[] | null = null;
     let previousColors: Record<string, string> | null = null;
@@ -328,6 +329,7 @@ export function Globe(props: Props) {
       if (snapshot !== previousSnapshot || current.satellites !== previousSatellites || current.groupColors !== previousColors) {
         previousSnapshot = snapshot; previousSatellites = current.satellites;
         previousColors = current.groupColors;
+        previousSelection = '';
         // Catalog/snapshot rebuilds replace attributes, so release their old GPU buffers.
         pointGeometry.dispose();
         const visible = new Map(current.satellites.map(sat => [sat.satellite_id, sat]));
@@ -356,22 +358,30 @@ export function Globe(props: Props) {
         pointGeometry.setDrawRange(0, activePoints.length);
       }
       const valid = snapshotCovers(snapshot, now, current.revision);
+      if (previousSelection !== current.selected) {
+        selectedIndex = activePoints.findIndex(item => item.satellite_id === current.selected);
+        previousSelection = current.selected;
+      }
+      const startUtc = snapshot ? Date.parse(snapshot.start_utc) : now;
+      const elapsed = (now - startUtc) / 1000;
       points.visible = valid;
+      container.dataset.renderedObjects = String(valid ? activePoints.length : 0);
       const style = markerStyle(camera.position.length(), activePoints.length);
       pointMaterial.uniforms.pointSize.value = style.pixels * renderer.getPixelRatio();
       pointMaterial.uniforms.opacity.value = style.opacity;
       container.dataset.markerPixels = style.pixels.toFixed(2);
       container.dataset.markerOpacity = style.opacity.toFixed(2);
-      pointMaterial.uniforms.simulationSeconds.value = snapshot ? (now - Date.parse(snapshot.start_utc)) / 1000 : 0;
-      pointMaterial.uniforms.selectedIndex.value = activePoints.findIndex(item => item.satellite_id === current.selected);
+      pointMaterial.uniforms.simulationSeconds.value = elapsed;
+      pointMaterial.uniforms.selectedIndex.value = selectedIndex;
       if (snapshot && valid) {
         const positionAttribute = pointGeometry.getAttribute('position') as THREE.BufferAttribute;
         const nextAttribute = pointGeometry.getAttribute('nextPosition') as THREE.BufferAttribute;
         const starts = pointGeometry.getAttribute('sampleStartSeconds') as THREE.BufferAttribute;
         const ends = pointGeometry.getAttribute('sampleEndSeconds') as THREE.BufferAttribute;
         let changed = false;
+        const fallbackOffsets = [0, (Date.parse(snapshot.end_utc) - startUtc) / 1000];
         activePoints.forEach((object, index) => {
-          const bracket = objectBracket(object, snapshot, now);
+          const bracket = sampleBracket(object.offsets_seconds || fallbackOffsets, elapsed);
           if (!bracket || sampleIndices[index] === bracket.index) return;
           sampleIndices[index] = bracket.index;
           const first = toVector(object.ecef_km[bracket.index]), last = toVector(object.ecef_km[bracket.index + 1]);
@@ -384,7 +394,7 @@ export function Globe(props: Props) {
         const sun = sampleSun(snapshot, now);
         if (sun) earthMaterial.uniforms.sunDirection.value.copy(toVector(sun).normalize());
       }
-      const selected = snapshot?.objects.find(item => item.satellite_id === current.selected);
+      const selected = activePoints[selectedIndex];
       const frozen = !current.playing && exactAtClock(current.reading, now, current.selected, current.revision);
       const selectedPosition = frozen ? current.reading!.ecef_km : selected && snapshot && valid &&
         snapshot.selected_satellite_id === current.selected ? samplePosition(selected, snapshot, now) : null;
@@ -502,7 +512,13 @@ export function Globe(props: Props) {
       if (baseReady) earthDetails.update(current.preferences.quality, camera.position.length());
       renderer.render(scene, camera);
       count++;
-      if (real - fpsStart > 1500) { current.onFps(Math.round(count * 1000 / (real - fpsStart))); count = 0; fpsStart = real; }
+      if (real - fpsStart > 1500) {
+        current.onFps(Math.round(count * 1000 / (real - fpsStart)));
+        container.dataset.fps = String(Math.round(count * 1000 / (real - fpsStart)));
+        container.dataset.gpuGeometries = String(renderer.info.memory.geometries);
+        container.dataset.gpuTextures = String(renderer.info.memory.textures);
+        count = 0; fpsStart = real;
+      }
     });
 
     return () => {

@@ -62,6 +62,7 @@ npm run test:night-ground
 | Backend catalog/sources | Persistence, cooldown, configuration, overlaps, adapters, large requests |
 | Backend bundle | Authorization, failure retention, staging/rollback, offline releases |
 | Backend data updater | Source selection, disabled/list/validation behavior, bootstrap, partial writes, failed retries, shared cooldown/locks, manual cache precedence |
+| Backend performance | Parsed-model reuse, overlapping-record validation, bounded worker admission, disconnect/task cancellation, cache safety and independent interactive requests |
 | Backend agent | Optional dispatch without relying on a live provider |
 | `test:forecast` | API-backed rendering, sky projection, calendar output |
 | `test:orbital` | Clock matching, cadence, delayed responses, seek/pause, revisions |
@@ -79,6 +80,10 @@ Use `CATALOG_BENCH_OBJECTS=100000 npm run benchmark:catalog` for temporary synth
 metadata/index measurements, not browser FPS or SGP4 benchmarks. Backend
 `test_catalog_filters` covers memberships, classification conflicts/persistence,
 Unknown handling, numeric filters, pagination, independent budgets and buffer caching.
+
+Use `npm run benchmark:orbital` for real-bundle API timing, or
+`npm run test:browser:catalog` against a running app for desktop/mobile budget and
+workflow checks. See [performance](performance.md) for reports, targets and caveats.
 
 Frontend helpers/components are bundled into ignored `artifacts/`. Scientific-library
 deprecation warnings are distinct from failed tests. A skipped optional SDK test is

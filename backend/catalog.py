@@ -17,6 +17,7 @@ from backend.providers import PROVIDERS, validate_omm_payload
 from backend.classifications import Classification, ClassificationBundle, load_classifications, merge_classifications
 from backend.catalog_index import CatalogIndex
 from backend.updates import REFRESH_SECONDS, bundle_update_lock, claim_refresh
+from backend.propagation import SnapshotWork, check_cancelled
 
 DATA = Path(__file__).parent / "data"
 
@@ -54,6 +55,7 @@ class CatalogService:
         self.attempts = {}
         self.position_cache = OrderedDict()
         self.position_cache_bytes = 0
+        self.snapshot_work = SnapshotWork()
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS snapshots (group_name TEXT, fetched_at TEXT, payload TEXT, PRIMARY KEY(group_name, fetched_at))")
             db.execute("CREATE TABLE IF NOT EXISTS attempts (group_name TEXT PRIMARY KEY, attempted_at TEXT)")
@@ -62,13 +64,14 @@ class CatalogService:
         self.curated_classifications = load_classifications(self.data_path / "classifications.json")
         manifest = json.loads((self.data_path / "manifest.json").read_text())
         self.bundle_manifest = manifest
+        prepared = {}
         for group, source in self.sources.items():
             bundle_path = self.data_path / source.bundle_file
             if not bundle_path.is_file() or bundle_path.is_symlink():
                 raise ValueError(f"Enabled source '{group}' needs a regular bundled file: {bundle_path}. Supply initial OMM data before starting.")
             try:
                 bundle_records = validate_omm_payload(json.loads(bundle_path.read_text()))
-                OrbitCatalog.from_omm({group: bundle_records}, "validation", "bundled_omm")
+                prepared[group] = OrbitCatalog.from_omm({group: bundle_records}, "validation", "bundled_omm")
             except (ValueError, KeyError, TypeError, OverflowError) as error:
                 raise ValueError(f"Invalid bundled OMM data for enabled source '{group}': {error}") from error
             provenance = manifest.get("providers", {}).get(group)
@@ -85,10 +88,13 @@ class CatalogService:
                 attempt = db.execute("SELECT attempted_at FROM attempts WHERE group_name=?", (source.cache_key,)).fetchone()
             use_cache = row is not None and self.update_mode == "auto"
             self.records[group] = json.loads(row[1]) if use_cache else bundle_records
+            if use_cache:
+                prepared[group] = OrbitCatalog.from_omm(
+                    {group: validate_omm_payload(self.records[group])}, "validation", f"{source.provider}_omm")
             self.downloaded[group] = row[0] if use_cache else acquired
             self.origins[group] = "cache" if use_cache else "bundled"
             self.attempts[group] = attempt[0] if attempt else self.downloaded[group]
-        self.rebuild()
+        self.rebuild(prepared)
 
     @contextmanager
     def connect(self):
@@ -99,7 +105,7 @@ class CatalogService:
         finally:
             db.close()
 
-    def rebuild(self):
+    def rebuild(self, prepared=None):
         if self.custom:
             self.catalog = OrbitCatalog(Path(self.custom))
         else:
@@ -107,7 +113,8 @@ class CatalogService:
             metadata = {group: {"provider": source.provider, "source_id": group, "fetched_at": self.downloaded[group],
                             "source": "bundled_omm" if self.origins[group] == "bundled" else f"{source.provider}_omm"}
                     for group, source in self.sources.items()}
-            self.catalog = OrbitCatalog.from_omm(self.records, revision, "omm", metadata)
+            self.catalog = (OrbitCatalog.from_catalogs(prepared, revision, "omm", metadata) if prepared is not None
+                            else OrbitCatalog.from_omm(self.records, revision, "omm", metadata))
         assertions = list(self.curated_classifications)
         if not self.custom:
             with self.connect() as db:
@@ -142,16 +149,19 @@ class CatalogService:
             return {"revision": self.catalog.revision, "catalog_revision": self.index.revision,
                     "satellite": self.index.get(satellite_id)}
 
-    def positions(self, args):
+    def positions(self, args, cancelled=None):
+        check_cancelled(cancelled)
         with self.lock:
             current = self.catalog
             key = (current.revision, json.dumps(args, sort_keys=True, default=str))
             if key in self.position_cache:
                 self.position_cache.move_to_end(key)
                 return self.position_cache[key][0]
-        result = current.snapshots(**args)
+        result = current.snapshots(**args, cancelled=cancelled)
+        check_cancelled(cancelled)
         size = len(json.dumps(result))
         with self.lock:
+            check_cancelled(cancelled)
             if current is self.catalog and size <= 32 * 1024 * 1024 and key not in self.position_cache:
                 self.position_cache[key] = (result, size)
                 self.position_cache_bytes += size
@@ -280,5 +290,6 @@ class CatalogService:
 
     def stop(self):
         self.stop_event.set()
+        self.snapshot_work.close()
         if self.thread:
             self.thread.join(timeout=1)

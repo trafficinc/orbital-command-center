@@ -32,7 +32,7 @@ const defaultTransport: OrbitalTransport = {
 };
 
 const bufferContext = (input: OrbitalInput) => `${input.revision}:${input.selected}:${input.generation}:${input.satelliteIds?.join(',') ?? 'all'}`;
-const readingContext = (input: OrbitalInput) => `${bufferContext(input)}:${input.observer.lat}:${input.observer.lon}:${input.observer.elevation_m ?? 0}:${input.playing}`;
+const readingContext = (input: OrbitalInput) => `${input.revision}:${input.selected}:${input.generation}:${input.observer.lat}:${input.observer.lon}:${input.observer.elevation_m ?? 0}:${input.playing}`;
 
 export class OrbitalController {
   private output: OrbitalOutput = { snapshot: null, reading: null, bufferError: '', readingError: '', readingBusy: false, readingGeneration: null };
@@ -77,10 +77,10 @@ export class OrbitalController {
       this.change({ reading: null, readingGeneration: null, readingError: '', readingBusy: false });
     }
     if (!input.revision || !input.selected) return;
-    if ((!input.satelliteIds || input.satelliteIds.length) && !this.bufferJob && wall >= this.nextBuffer && (this.bufferDirty || needsBuffer(this.output.snapshot, input.timestamp, input.revision,
-      input.selected, input.playing, input.speed, this.latency))) this.fetchBuffer({ ...input });
     if (!this.readingJob && wall >= this.nextReading &&
       (input.playing || !exactAtClock(this.output.reading, input.timestamp, input.selected, input.revision))) this.fetchReading({ ...input });
+    if ((!input.satelliteIds || input.satelliteIds.length) && !this.bufferJob && wall >= this.nextBuffer && (this.bufferDirty || needsBuffer(this.output.snapshot, input.timestamp, input.revision,
+      input.selected, input.playing, input.speed, this.latency))) this.fetchBuffer({ ...input });
   }
 
   private catalogChanged(revision: string) {

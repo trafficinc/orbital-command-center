@@ -3,6 +3,50 @@
 Status: local release candidate, not a published or visually signed-off release.
 This is the stopping point for current feature work. See [CHANGELOG.md](../CHANGELOG.md).
 
+## Large-Catalog Follow-Up
+
+On 2026-10-15, the enabled eight-source catalog contains 12,130 unique objects,
+including 11,125 Starlink and 651 OneWeb records. Startup now reuses validated
+orbital models; bulk sampling has a dedicated bounded worker with cancellation.
+The sidebar distinguishes loaded/matching/successfully sampled display counts and
+exposes the globe limit. The default remains 2,000.
+
+`npm run check:release` passed: 118 backend tests passed, one optional SDK test was
+skipped, all frontend checks and production build passed, dependency checks passed,
+and the fresh-cache offline smoke passed with all 12,130 objects and eight sources.
+
+Real-bundle API measurements on macOS 15.8.1 ARM64, Python 3.13.5, with the
+pure-Python SGP4 fallback (one run per budget, in-process TestClient, no browser or
+network timings). CPU model/RAM identification was restricted by the sandbox.
+Service construction was 0.53 seconds for the 180-second run and 0.42 seconds for
+the 600-second run; Python imports/process launch are excluded. Source-filter page
+queries took 3-5 ms. Sampling retained the original interpolation error budgets.
+
+| Objects | 180 s buffer | Exact reading p95 during sampling | 600 s buffer | Exact reading p95 during sampling |
+| --- | --- | --- | --- | --- |
+| 1,000 | 0.39 s | 225 ms (3 samples) | 1.06 s | 138 ms (7 samples) |
+| 2,000 | 0.95 s | 101 ms (4 samples) | 2.42 s | 93 ms (15 samples) |
+| 5,000 | 2.71 s | 434 ms (7 samples) | 6.81 s | 79 ms (46 samples) |
+| 10,000 | 5.69 s | 411 ms (12 samples) | 14.35 s | 73 ms (95 samples) |
+
+All requested objects propagated successfully in these runs. At 10,000 objects the
+response payloads totaled 9.84 MB / 27.14 MB for the two horizons. Whole-benchmark
+peak RSS was 270 / 467 MiB, including TestClient and retained responses; this is not
+server-only or GPU memory. One-hour geometric forecast requests overlapped bulk
+sampling and completed in 2-4 ms. Small-sample p95 values are diagnostics, not
+latency guarantees. See [performance](performance.md) for reproducible commands,
+measurement definitions, and proposed targets.
+
+The 10,000-object 600-second run exceeds the ten wall-clock seconds that it covers
+at 60x playback. Use a smaller globe limit or slower playback on this fallback;
+do not claim that all budgets keep up at maximum speed.
+
+`npm run test:browser:catalog` was attempted, but Chrome failed at launch with
+SIGABRT/EPERM. Desktop/mobile screenshots, actual WebGL FPS, framing and visual
+sign-off remain unverified. The suite now exists and records budget comparisons,
+actual renderer/counts, pixels, screenshots and real filtering/playback workflows
+when run on a machine that permits Chrome execution.
+
 ## Manual Data Update Follow-Up
 
 On 2026-10-15, added manual bundle-first startup, the local data updater, shared

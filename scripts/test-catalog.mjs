@@ -4,11 +4,12 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 await build({ entryPoints: { 'catalog-filters': 'frontend/src/catalog-filters.ts', 'catalog-controls': 'frontend/src/CatalogFilters.tsx',
-  'catalog-results': 'frontend/src/CatalogResults.tsx' }, outdir: 'artifacts', bundle: true, platform: 'node', format: 'esm', jsx: 'automatic',
+  'catalog-results': 'frontend/src/CatalogResults.tsx', 'catalog-coverage': 'frontend/src/CatalogCoverage.tsx' }, outdir: 'artifacts', bundle: true, platform: 'node', format: 'esm', jsx: 'automatic',
   external: ['react', 'react/jsx-runtime', 'lucide-react'] });
 const { DEFAULT_FILTERS, filterRequest, virtualWindow } = await import('../artifacts/catalog-filters.js');
 const { CatalogFilters } = await import('../artifacts/catalog-controls.js');
 const { CatalogResults, CatalogPagination } = await import('../artifacts/catalog-results.js');
+const { CatalogCoverage, sampledCoverage, validDisplayBudget } = await import('../artifacts/catalog-coverage.js');
 const request = filterRequest({ ...DEFAULT_FILTERS, inclination_min: '10', object_types: ['payload'], purposes: ['science', 'unknown'] }, 'ISS', [], Date.parse('2026-10-12T00:00:00Z'));
 assert.equal(request.inclination_min, 10); assert.equal(request.period_min, null); assert.deepEqual(request.ids, []);
 assert.equal(filterRequest(DEFAULT_FILTERS, '', null, null).as_of, null, 'Unrestricted catalogs do not reset pagination on clock ticks');
@@ -32,4 +33,18 @@ for (const table of [false, true]) {
 }
 const pagination = renderToStaticMarkup(React.createElement(CatalogPagination, { page, busy: false, previous: () => {}, next: () => {}, hasPrevious: false }));
 assert(pagination.includes('1-200 / 100000'));
+assert.equal(validDisplayBudget(10000), 10000);
+for (const invalid of [NaN, -1, 0, 100000, '5000', null]) assert.equal(validDisplayBudget(invalid), 2000);
+const display = { ...page, satellites: rows.slice(0, 2), displayed: 2, truncated: true };
+const sample = { revision: 'r1', start_utc: '2026-10-12T00:00:00Z', end_utc: '2026-10-12T00:03:00Z',
+  objects: [{ satellite_id: '1' }, { satellite_id: 'pinned' }], errors: [{ satellite_id: '2', error: 'Unavailable' }] };
+const counts = sampledCoverage(display, sample, Date.parse(sample.start_utc), 'r1');
+assert.deepEqual(counts, { displayed: 1, failed: 1, sampling: false }, 'Pinned objects and failed propagation do not inflate displayed counts');
+assert.deepEqual(sampledCoverage(display, sample, Date.parse(sample.start_utc), 'r2'),
+  { displayed: 0, failed: 0, sampling: true }, 'Old revisions cannot count as displayed');
+assert.equal(sampledCoverage(display, sample, Date.parse(sample.end_utc) + 1, 'r1').displayed, 0);
+assert.equal(sampledCoverage(null, sample, Date.parse(sample.start_utc), 'r1').sampling, true);
+const summary = renderToStaticMarkup(React.createElement(CatalogCoverage, { loaded: 12130, matching: 11125,
+  ...counts, budget: 2000, pinned: true, truncated: true, onBudget: () => {} }));
+for (const text of ['Loaded', 'Matching', 'Displayed', 'Globe object budget', 'Limited to 2,000', '1 unavailable', '+ Selected object']) assert(summary.includes(text));
 console.log('Passed classification controls, numeric/Unknown filters, query clock handling, 100000-row virtual geometry, table/list bounds, purpose display, and pagination rendering.');

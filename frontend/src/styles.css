@@ -45,3 +45,10 @@
 .night-ground-controls{display:flex;align-items:center;gap:10px;margin-top:7px}
 .night-ground-controls input{flex:1;min-width:0;height:24px;padding:0;accent-color:var(--cyan);background:transparent;border:0}
 .night-ground-controls input:disabled{opacity:.4;cursor:default}
+.catalog-coverage{margin:0 16px 8px;border-bottom:1px solid var(--line);padding:7px 0 9px;flex-shrink:0;font-size:10px}
+.catalog-coverage dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0 0 8px}
+.catalog-coverage dt{font-size:9px;color:var(--muted);margin-bottom:4px}
+.catalog-coverage dd{margin:0;font-size:12px;overflow-wrap:anywhere}
+.catalog-budget{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted)}
+.catalog-budget select{font-size:10px;height:27px;min-width:80px;padding:3px 6px;color:inherit}
+.coverage-state{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:9px;color:var(--muted);min-height:14px;margin-top:6px;overflow-wrap:anywhere}

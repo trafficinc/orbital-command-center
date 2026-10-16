@@ -9,6 +9,7 @@ from skyfield.framelib import itrs
 from skyfield.errors import EphemerisRangeError
 from backend.visibility import PassVisibility, SAMPLE_SECONDS, TRANSITION_SECONDS
 from backend.sampling import adaptive_samples, CATALOG_ERROR_KM, SELECTED_ERROR_KM
+from backend.propagation import check_cancelled
 
 
 @lru_cache
@@ -73,6 +74,22 @@ class OrbitCatalog:
             raise ValueError("Empty OMM catalog")
         return catalog
 
+    @classmethod
+    def from_catalogs(cls, grouped_catalogs, revision, source, source_metadata):
+        """Assemble validated groups without reconstructing their SGP4 models."""
+        catalog = cls.__new__(cls)
+        first = next(iter(grouped_catalogs.values()))
+        catalog.ts, catalog.ephemeris = first.ts, first.ephemeris
+        catalog.revision, catalog.source = revision, source
+        catalog.source_metadata = source_metadata
+        catalog.satellites, catalog.groups = {}, {}
+        for group, partial in grouped_catalogs.items():
+            for key, satellite in partial.satellites.items():
+                if key not in catalog.satellites:
+                    catalog.satellites[key] = satellite
+                    catalog.groups[key] = group
+        return catalog
+
     def get(self, satellite_id: str):
         if satellite_id not in self.satellites:
             raise ValueError(f"Unknown NORAD ID: {satellite_id}")
@@ -108,14 +125,15 @@ class OrbitCatalog:
         return sat.epoch.utc_datetime() + timedelta(hours=1)
 
     def snapshots(self, timestamp: datetime, step_seconds=30, satellite_ids=None,
-                  adaptive=False, horizon_seconds=180, selected_satellite_id=None):
+                  adaptive=False, horizon_seconds=180, selected_satellite_id=None, cancelled=None):
         if adaptive:
-            return self.buffered_snapshots(timestamp, horizon_seconds, satellite_ids, selected_satellite_id)
+            return self.buffered_snapshots(timestamp, horizon_seconds, satellite_ids, selected_satellite_id, cancelled)
         self.timestamp(timestamp)
         end = timestamp + timedelta(seconds=step_seconds)
         times = self.ts.from_datetimes([timestamp, end])
         objects, errors = [], []
         for key in satellite_ids if satellite_ids is not None else self.satellites:
+            check_cancelled(cancelled)
             try:
                 satellite = self.get(key)
                 state = satellite.at(times)
@@ -142,7 +160,7 @@ class OrbitCatalog:
                 "start_utc": timestamp.isoformat(), "end_utc": end.isoformat(),
                 "objects": objects, "errors": errors, "sun_ecef": sun}
 
-    def buffered_snapshots(self, timestamp, horizon_seconds=180, satellite_ids=None, selected_satellite_id=None):
+    def buffered_snapshots(self, timestamp, horizon_seconds=180, satellite_ids=None, selected_satellite_id=None, cancelled=None):
         self.timestamp(timestamp)
         if not 30 <= horizon_seconds <= 600:
             raise ValueError("Invalid snapshot buffer horizon")
@@ -153,6 +171,7 @@ class OrbitCatalog:
             raise ValueError("Selected satellite must be included in the snapshot request")
         objects, errors, time_cache = [], [], {}
         for key in ids:
+            check_cancelled(cancelled)
             try:
                 satellite = self.get(key)
                 budget = SELECTED_ERROR_KM if key == selected_satellite_id else CATALOG_ERROR_KM

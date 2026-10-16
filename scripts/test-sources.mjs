@@ -62,4 +62,8 @@ await assert.rejects(fetchBatchedSnapshots({ ...request, satellite_ids: [] }, si
 await assert.rejects(fetchBatchedSnapshots({ ...request, satellite_ids: ['1'] }, signal), /not in/);
 const small = { ...request, satellite_ids: ['6001', '1', '1'] };
 assert.equal((await fetchBatchedSnapshots(small, signal, async batch => result(batch))).objects.length, 2);
+const large = { ...request, satellite_ids: Array.from({ length: 10000 }, (_, index) => String(index + 1)) };
+const full = await fetchBatchedSnapshots(large, signal, async batch => result(batch));
+assert.equal(full.objects.length, 10000);
+assert.equal(new Set(full.objects.map(object => object.satellite_id)).size, 10000);
 console.log('Passed 6001-object batching, selected priority, bounded concurrency, coverage/frame checks, revision changes, per-object errors, cancellation, and partial failures.');

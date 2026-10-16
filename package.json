@@ -14,6 +14,8 @@
     "test:sources": "node scripts/test-sources.mjs",
     "test:catalog": "node scripts/test-catalog.mjs",
     "benchmark:catalog": "node scripts/benchmark-catalog.mjs",
+    "benchmark:orbital": "node scripts/benchmark-orbital.mjs",
+    "test:browser:catalog": "node scripts/browser-catalog.mjs",
     "test:timezone": "node scripts/test-timezone.mjs",
     "test:startup": "node scripts/test-startup.mjs",
     "test:earth": "node scripts/test-earth.mjs",

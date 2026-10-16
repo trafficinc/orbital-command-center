@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from urllib.parse import urlsplit
@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from backend.catalog import CatalogService
 from backend.models import PassRequest, PositionQuery, SnapshotArgs, CatalogQuery, DisplayQuery
 from backend.catalog_index import CatalogChanged
+from backend.propagation import PropagationBusy, PropagationCancelled
 
 
 @asynccontextmanager
@@ -104,7 +105,7 @@ def search_catalog(query: str = Query(default="", max_length=100), group: str | 
 
 def catalog_query(request, display=False):
     try:
-        return service().search(request, display)
+        return JSONResponse(service().search(request, display))
     except CatalogChanged as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
@@ -127,8 +128,17 @@ def catalog_object(satellite_id: str):
 
 
 @app.post("/api/positions")
-def snapshots(request: SnapshotArgs):
-    return orbital_call(service().positions, {"args": request.model_dump()})
+async def snapshots(request: SnapshotArgs, connection: Request):
+    current = service()
+    try:
+        result = await current.snapshot_work.run(
+            lambda cancelled: orbital_call(current.positions, {"args": request.model_dump(), "cancelled": cancelled}),
+            connection.is_disconnected)
+        return JSONResponse(result)
+    except PropagationBusy as error:
+        raise HTTPException(status_code=503, detail=str(error), headers={"Retry-After": "1"}) from error
+    except PropagationCancelled as error:
+        raise HTTPException(status_code=499, detail=str(error)) from error
 
 
 @app.get("/api/satellites/{satellite_id}/track")

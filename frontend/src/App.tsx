@@ -23,6 +23,7 @@ import { DEFAULT_FILTERS, filterRequest, OBJECT_TYPES, PURPOSES } from './catalo
 import { forecastCalendar, forecastEntries } from './forecast';
 import { useOrbitalData } from './useOrbitalData';
 import { exactAtClock, snapshotCovers } from './orbital-math';
+import { CatalogCoverage, DISPLAY_BUDGETS, sampledCoverage, validDisplayBudget } from './CatalogCoverage';
 import type { CatalogFilterState, CatalogPage, CatalogStatus, Forecast, Observer, Preferences, Satellite, Track, VisibilityMode } from './types';
 import { api, coordinate, displayName, downloadFile, iso, PRESETS } from './utils';
 
@@ -66,7 +67,8 @@ export function App() {
   const initialized = useRef(false);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useStored<CatalogFilterState>('orbital-catalog-filters', DEFAULT_FILTERS);
-  const [displayBudget, setDisplayBudget] = useStored<number>('orbital-display-budget', 2000);
+  const [storedDisplayBudget, setDisplayBudget] = useStored<number>('orbital-display-budget', 2000);
+  const displayBudget = validDisplayBudget(storedDisplayBudget);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -122,6 +124,9 @@ export function App() {
     candidateReading.observer?.elevation_m === (observer.elevation_m ?? 0) &&
     (playing || exactAtClock(candidateReading, clock.current, selected, status?.revision)) ? candidateReading : null;
   const orbitalError = connectionError || orbital.bufferError;
+  const coverage = sampledCoverage(catalogData.display, snapshot, now, status?.revision);
+  const pinnedSelection = Boolean(activeSatellite && displayReady &&
+    !catalogData.display!.satellites.some(row => row.satellite_id === selected));
 
   async function refreshStatus() {
     if (refreshBusy.current) return;
@@ -254,6 +259,8 @@ export function App() {
   const simulationDate = displayDate(now);
   const day = useMemo(() => localDay(now, zone), [simulationDate, zone]);
   const positionsValid = snapshotCovers(snapshot, now, status?.revision) && Boolean(snapshot?.objects.length);
+  const propagationUnavailable = snapshotCovers(snapshot, now, status?.revision) &&
+    !positionsValid && Boolean(snapshot?.errors.length);
 
   function seek(value: number) {
     if (!Number.isFinite(value)) return;
@@ -359,6 +366,9 @@ export function App() {
       {query && <IconButton title="Clear search" onClick={() => setQuery('')}><X size={13} /></IconButton>}
     </label>
     <CatalogFilters filters={filters} onChange={setFilters} groups={status?.groups || []} query={query} clearQuery={() => { setQuery(''); setFavoritesOnly(false); }} />
+    <CatalogCoverage loaded={status?.count} matching={catalogData.display?.matching ?? catalogData.page?.matching}
+      {...coverage} truncated={Boolean(catalogData.display?.truncated)} pinned={pinnedSelection}
+      budget={displayBudget} onBudget={setDisplayBudget} />
     {catalogData.busy && <Loading text="Loading catalog" />}
     {catalogData.error && <div className="notice error-notice" role="alert">{catalogData.error}</div>}
     {!catalogData.busy && catalogData.page?.matching === 0 && <div className="empty-state"><strong>No matching objects</strong></div>}
@@ -458,13 +468,13 @@ export function App() {
         </div></div>
         {view === 'mission' ? <>
           <Globe clock={clock} snapshot={snapshot} reading={reading} playing={playing} revision={status?.revision} satellites={globeSatellites} groupColors={GROUP_COLORS} selected={selected} track={track} observer={observer} preferences={preferences} focusToken={focusToken} resetToken={resetToken} zoom={zoom} pickingLocation={pickingLocation} onSelect={id => { selectSatellite(id); setInspectorOpen(true); }} onPickLocation={(lat, lon) => { setObserver({ lat: Number(lat.toFixed(4)), lon: Number(lon.toFixed(4)), name: 'Globe location' }); setPickingLocation(false); setTab('passes'); setInspectorOpen(true); }} onFps={setFps} />
-          <div className="scene-corner top-left"><span className="tiny-label">PROPAGATION</span><div className="live-indicator"><span className={`status-dot ${!positionsValid ? 'amber' : ''}`} />{positionsValid ? playing ? 'Running' : 'Paused' : 'Synchronizing'}</div></div>
-          <div className="scene-corner top-right"><strong className="mono">{catalogData.display?.displayed ?? '--'}</strong><span className="tiny-label">DISPLAYED / {catalogData.display?.matching ?? '--'} MATCHING</span>
+          <div className="scene-corner top-left"><span className="tiny-label">PROPAGATION</span><div className="live-indicator"><span className={`status-dot ${!positionsValid ? 'amber' : ''}`} />{positionsValid ? playing ? 'Running' : 'Paused' : propagationUnavailable ? 'Unavailable' : 'Synchronizing'}</div></div>
+          <div className="scene-corner top-right"><strong className="mono">{coverage.displayed.toLocaleString()}</strong><span className="tiny-label">DISPLAYED / {catalogData.display?.matching?.toLocaleString() ?? '--'} MATCHING</span>
             {catalogData.display?.truncated && <span className="tiny-label amber-text">BUDGET LIMIT</span>}
-            {activeSatellite && displayReady && !catalogData.display?.satellites.some(row => row.satellite_id === selected) && <span className="tiny-label">+ SELECTED OBJECT</span>}</div>
+            {pinnedSelection && <span className="tiny-label">+ SELECTED OBJECT</span>}</div>
           {pickingLocation && <div className="map-pick-banner"><MapPin size={15} />Select observer location<IconButton title="Cancel location selection" onClick={() => setPickingLocation(false)}><X size={14} /></IconButton></div>}
           {orbitalError && <div className="connection-banner" role="alert"><AlertTriangle size={15} />{orbitalError}</div>}
-          {!positionsValid && !orbitalError && <div className="scene-loading"><Loading text="Synchronizing orbital buffer" /></div>}
+          {!positionsValid && !orbitalError && !propagationUnavailable && <div className="scene-loading"><Loading text="Synchronizing orbital buffer" /></div>}
           <div className="scene-legend">{status?.groups.map(source => <span key={source.id}><i style={{ background: source.color }} />{source.name}</span>)}{preferences.trail && <><span><i className="trail-line" />Future orbit</span><span><i className="trail-line past-line" />Past orbit</span>{track?.sunlit && <span><i className="trail-line shadow-line" />Shadow</span>}</>}{preferences.coverage && <><span title="Spherical Earth, zero-elevation geometric footprint; not observing visibility"><i className="trail-line footprint-line" />Footprint · spherical 0°</span><span title="Observer zero-elevation plane at the selected satellite’s geocentric altitude"><i className="trail-line horizon-line" />Observer horizon · 0°</span></>}</div>
           <div className="scene-toolbar"><IconButton title="Zoom in" onClick={() => setZoom(previous => ({ token: previous.token + 1, direction: 1 }))}><Plus size={18} /></IconButton><IconButton title="Zoom out" onClick={() => setZoom(previous => ({ token: previous.token + 1, direction: -1 }))}><Minus size={18} /></IconButton><span /><IconButton title="Reset camera" onClick={() => setResetToken(value => value + 1)}><RotateCcw size={16} /></IconButton><IconButton title="Locate selected satellite" disabled={!telemetry} onClick={() => setFocusToken(value => value + 1)}><Crosshair size={17} /></IconButton></div>
           <button className="mobile-object-summary" onClick={() => { setInspectorOpen(true); setSidebarOpen(false); }}><SatelliteIcon size={18} /><span><strong>{activeSatellite?.name || 'Selected object'}</strong><small>{telemetry ? `${telemetry.altitude.toFixed(1)} km` : 'Updating'}</small></span><ChevronRight size={16} /></button>
@@ -485,7 +495,7 @@ export function App() {
     {sheet && <div className="modal-backdrop" onClick={() => setSheet('')}><section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={event => event.stopPropagation()}><div className="dialog-heading"><h2 id="dialog-title">{sheet === 'settings' ? 'Display settings' : 'Data & credits'}</h2><IconButton title="Close dialog" onClick={() => setSheet('')}><X size={19} /></IconButton></div>
       {sheet === 'settings' ? <div className="dialog-body">{[['grid', 'Geographic grid'], ['lighting', 'Day / night lighting'], ['relief', 'Terrain shading'], ['geography', 'Borders, coastlines & cities'], ['coverage', 'Geometric footprint & horizon'], ['trail', 'Selected orbital track']].map(([key, name]) => <label className="setting-row" key={key}><span>{name}</span><input type="checkbox" checked={(preferences[key as keyof Preferences] ?? (key === 'relief')) as boolean} onChange={event => setPreferences(previous => ({ ...previous, [key]: event.target.checked }))} /></label>)}<label className="setting-row"><span>Rendering quality</span><select value={preferences.quality} onChange={event => setPreferences(previous => ({ ...previous, quality: event.target.value }))}><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
         <NightGroundSettings value={preferences.nightGroundClarity} disabled={!preferences.lighting} onChange={nightGroundClarity => setPreferences(previous => ({ ...previous, nightGroundClarity }))} />
-        <label className="setting-row"><span>Globe object budget</span><select aria-label="Globe object budget" value={displayBudget} onChange={event => setDisplayBudget(Number(event.target.value))}>{[100, 500, 1000, 2000, 5000, 10000].map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label><TimezoneSettings /></div>
+        <label className="setting-row"><span>Globe object budget</span><select aria-label="Globe object budget in settings" value={displayBudget} onChange={event => setDisplayBudget(Number(event.target.value))}>{DISPLAY_BUDGETS.map(value => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label><TimezoneSettings /></div>
       : <div className="dialog-body"><div className="source-heading"><span className="status-dot amber" /><strong>{status?.mode === 'snapshot' ? 'Bundled orbital data' : status?.mode === 'custom' ? 'Local TLE catalog' : 'Cached orbital catalog'}</strong></div>
         {status?.groups.map(source => <div className="source-row" key={source.id}><span>{source.name}</span><span>{displayDate(source.fetched_at)}<small>{displayTime(source.fetched_at)} {zoneLabel(source.fetched_at)}</small></span></div>)}
         {status?.next_refresh_utc && <div className="source-row"><span>Next refresh eligible</span><span>{displayDate(status.next_refresh_utc)}<small>{displayTime(status.next_refresh_utc)} {zoneLabel(status.next_refresh_utc)}</small></span></div>}

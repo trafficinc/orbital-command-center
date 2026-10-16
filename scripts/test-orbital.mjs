@@ -113,7 +113,25 @@ console.log('Passed orbital interpolation, exact clock, request cadence, delayed
   h.tick(first, 0); h.buffers[0].resolve(snapshot(h.buffers[0])); await flush();
   const next = { ...input, satelliteIds: ['25544', '48274'] };
   h.tick(next, 10); h.tick(next, 110);
+  assert.equal(h.readings.length, 1, 'Display-only filter changes preserve the independent inspector request');
+  assert(!h.readings[0].signal.aborted);
   assert.equal(h.buffers.length, 2, 'Filter changes request new objects even when previous time coverage is valid');
   assert.deepEqual(h.buffers[1].request.satellite_ids, next.satelliteIds);
+  h.controller.dispose();
+}
+
+{
+  const h = harness();
+  const ids = Array.from({ length: 10000 }, (_, index) => String(index));
+  const large = { ...input, satelliteIds: ['25544', ...ids] };
+  h.tick(large, 0);
+  const filtered = { ...large, satelliteIds: ['25544', '20580'] };
+  h.tick(filtered, 10);
+  assert(h.buffers[0].signal.aborted, 'Large obsolete buffers are cancelled on filtering');
+  h.tick(filtered, 110);
+  h.buffers[1].resolve(snapshot(h.buffers[1])); await flush();
+  const newest = h.controller.state().snapshot;
+  h.buffers[0].resolve(snapshot(h.buffers[0])); await flush();
+  assert.equal(h.controller.state().snapshot, newest, 'A late large response cannot replace the filtered snapshot');
   h.controller.dispose();
 }

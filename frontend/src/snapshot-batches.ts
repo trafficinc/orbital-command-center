@@ -38,7 +38,8 @@ export async function fetchBatchedSnapshots(request: BufferRequest, signal: Abor
           Date.parse(result.end_utc) !== Date.parse(request.timestamp) + request.horizon_seconds * 1000 ||
           result.horizon_seconds !== request.horizon_seconds) throw new Error('Incompatible orbital batch coverage');
       const returnedIds = [...result.objects, ...result.errors].map(object => object.satellite_id);
-      if (returnedIds.length !== batch.length || new Set(returnedIds).size !== batch.length || returnedIds.some(id => !batch.includes(id))) {
+      const expected = new Set(batch);
+      if (returnedIds.length !== batch.length || new Set(returnedIds).size !== batch.length || returnedIds.some(id => !expected.has(id))) {
         throw new Error('Incomplete orbital batch response');
       }
       results[index] = result;

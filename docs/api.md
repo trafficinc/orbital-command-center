@@ -102,6 +102,12 @@ ID lists are capped at 1000. Adaptive horizons default to 180 seconds and accept
 adaptive mode rejects catalogs larger than 1000 in one request. Chunk larger catalogs
 using identical timestamps/horizons, and send the selected ID only in its own batch.
 
+Bulk sampling has one dedicated worker per backend process and four outstanding
+slots (running plus queued). Excess requests return 503 with `Retry-After: 1`.
+Inspector, search, and forecast endpoints do not use this queue. Disconnects cancel
+sampling cooperatively between objects; cancelled partial responses are not cached.
+If a disconnected request can still receive a response, its status is 499.
+
 Responses carry revision, frame, units, UTC coverage, selected ID, `objects`, and
 `errors`. Each object has irregular `offsets_seconds`, `ecef_km`, an error budget,
 probe-error metadata, and minimum/maximum sample intervals. Objects need not have
@@ -188,7 +194,8 @@ or resolve arbitrary place names.
 | 422 | Invalid arguments, unknown exact-query object, or rejected orbital operation |
 | 403 | Bundle writing disabled or local authorization failed |
 | 409 | Another bundle job already admitted |
-| 503 | Optional chat not configured or SDK unavailable |
+| 503 | Sampling capacity exhausted/stopping (Retry-After: 1), or optional chat unavailable |
+| 499 | Client disconnected during position sampling |
 | 502 | Assistant provider failure or tool-loop budget exceeded |
 | HTTP 200 buffer `errors` | Per-object propagation/sampling failure |
 | Status `last_error` | Upstream failure with retained catalog data |
