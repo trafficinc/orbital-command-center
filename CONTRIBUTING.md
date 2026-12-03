@@ -1,6 +1,6 @@
 # Contributing
 
-Start with [development](docs/development.md) and [architecture](docs/architecture.md).
+Start with [development](docs/development.md).
 Follow [AGENTS.md](AGENTS.md): tracking must remain usable without AI credentials,
 and uncertain observing conditions must remain unknown.
 

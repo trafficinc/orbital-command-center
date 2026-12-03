@@ -1,7 +1,5 @@
 # Backend API
 
-[Documentation index](README.md)
-
 The default base URL is `http://127.0.0.1:8000`. Interactive OpenAPI documentation
 is at `/docs`; the generated schema is at `/openapi.json`. The schema is authoritative
 for request validation. Requests and responses use JSON except frontend assets.
@@ -32,11 +30,11 @@ for request validation. Requests and responses use JSON except frontend assets.
 Catalog accepts `query` (maximum 100 characters) and `group` (internal source ID).
 Status reports `update_mode: "manual"` or `"auto"`. Manual is the default, uses
 repository JSON, and has no scheduled refresh (`next_refresh_utc` is null). Use
-the local [data updater](data-sources.md#manual-data-commands) and restart to load
+the local [data updater](data-sources.md#files-and-update-commands) and restart to load
 new bundles. Registry discovery includes optional disabled sources, while active
 `groups` and catalog queries include only enabled ones.
-It now returns bounded pages: `limit` defaults to 200 (max 500), and `cursor` continues
-results. See [catalog filtering](catalog-filtering.md) for POST filters and counts.
+GET catalog returns bounded pages: `limit` defaults to 200 (max 500), and `cursor`
+continues results. POST filters and counts are described below.
 Search matches names and IDs case-insensitively. Unknown groups return no matches.
 `/api/satellites` returns an array, unlike the wrapped catalog response.
 
@@ -50,6 +48,41 @@ Refresh is cooldown-aware and does not wait for downloads. Poll `updating`,
 `last_error`, per-group `fetched_at`, and `next_refresh_utc`. Offline/custom modes
 do not download. Refresh does not rewrite repository bundles. `recommended_time`
 is near an element epoch, not a statement of data freshness.
+
+## Filtered catalog queries
+
+`POST /api/catalog/search` accepts:
+
+```json
+{
+  "sources": ["stations", "visual"],
+  "object_types": ["payload"],
+  "purposes": ["science", "crewed_station"],
+  "inclination_min": 0,
+  "inclination_max": 180,
+  "max_age_days": 7,
+  "as_of": "2026-10-11T05:00:00Z",
+  "sort": "name",
+  "direction": "asc",
+  "limit": 200
+}
+```
+
+Additional fields: `query`, `period_min`, `period_max`, `ids`, `cursor`, and expected
+`catalog_revision`. Categories combine with AND, values with OR. Empty category lists
+are unrestricted; `ids: null` is unrestricted, `ids: []` matches nothing, and ID lists
+allow at most 10,000 strings. Page `limit` is 1–500. Age is absolute relative to `as_of`.
+
+Response fields include `total`, `matching`, `offset`, `next_cursor`, `as_of`, orbital
+`revision`, metadata `catalog_revision`, and classified `satellites`. Cursors freeze
+age time when omitted; filter/revision changes return 409, requiring pagination restart.
+Malformed cursors return 422. Page limit may change while continuing a cursor.
+
+`POST /api/catalog/display` uses the same filters plus `budget` (100–10,000), without
+page/cursor fields. It returns bounded metadata, `displayed`, and `truncated`.
+API `displayed` counts selected metadata; UI Displayed counts successful samples with
+valid buffers. Pinned selection is independent. Source memberships include overlaps.
+Classification evidence is documented in [data sources](data-sources.md#classification-evidence).
 
 ## Exact position
 
@@ -193,7 +226,7 @@ or resolve arbitrary place names.
 | --- | --- |
 | 422 | Invalid arguments, unknown exact-query object, or rejected orbital operation |
 | 403 | Bundle writing disabled or local authorization failed |
-| 409 | Another bundle job already admitted |
+| 409 | Filter/revision changed during pagination, or another bundle job already admitted |
 | 503 | Sampling capacity exhausted/stopping (Retry-After: 1), or optional chat unavailable |
 | 499 | Client disconnected during position sampling |
 | 502 | Assistant provider failure or tool-loop budget exceeded |

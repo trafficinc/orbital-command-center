@@ -10,9 +10,10 @@
 - Manual bundle-first updates are now the default. `npm run data:update` supports
   listing, per-source/all-enabled downloads, offline validation and bootstrap;
   opt into the earlier automatic workflow with `ORBIT_UPDATE_MODE=auto`.
-- Optional Weather, Galileo and Science starter bundles are included but disabled
-  by default. Updates share cooldown reservations and bundle-write locks, preserve
-  unselected files, and require a backend restart to load the new records.
+- Weather, Galileo and Science starter bundles are included; enable state is
+  controlled by `backend/data/sources.json`. Updates share cooldown reservations
+  and bundle-write locks, preserve unselected files, and require a backend restart
+  to load the new records.
 
 - Local-first React/Three.js satellite tracker with FastAPI, Skyfield, and SGP4.
 - Bundled CelesTrak data, configurable sources, persistent caching, and opt-in
@@ -27,7 +28,7 @@
   orbit styling, optional geographic/coverage overlays, and night ground clarity.
 - React error recovery with reload and confirmed display-preference reset.
 - Reproducible frontend dependency lock, automated release checks, fresh-cache
-  offline smoke verification, and release-readiness documentation.
+  offline smoke verification, and a release checklist.
 
 ### Limitations
 

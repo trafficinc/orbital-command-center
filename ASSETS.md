@@ -24,7 +24,7 @@ current elements; acquisition time and element epoch are separate fields.
 
 Earth imagery is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 See [full attribution and modifications](frontend/public/assets/EARTH-ATTRIBUTION.md)
-and [rendering policies](docs/earth-rendering.md).
+and [rendering policies](docs/user-guide.md#display-settings).
 
 The frontend uses Three.js (MIT), React (MIT), and Lucide icons (ISC).
 Skyfield and SGP4 supply orbital calculations; their installed packages contain

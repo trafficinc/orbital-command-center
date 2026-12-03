@@ -1,125 +1,118 @@
 # User guide
 
-[Documentation index](README.md)
+## Catalog and selection
 
-## Find and inspect an object
+Search by name or NORAD ID; select a row or globe marker. Stars manage a
+browser-local watchlist. Locate object moves the camera; dragging the globe
+changes the camera without moving the observer.
 
-Search the catalog by name or NORAD ID. Select a row or a visible satellite on the
-globe. Group filters and the watchlist narrow the displayed catalog; they do not
-download additional sources. The catalog table offers a JSON export of its filtered
-records. Stars in the catalog manage a browser-local watchlist.
+Filters combine categories with AND and values within a category with OR:
 
-Open Filters to select multiple sources, object types and purposes, or numeric orbital
-ranges and freshness. Unknown is an explicit category; most starter objects are still
-unclassified. Categories combine with AND, choices within one category with OR.
-Sorting and previous/next arrows browse bounded pages. See [catalog filtering](catalog-filtering.md).
+- Source memberships and watchlist.
+- Object type: payload, rocket body, debris, Unknown.
+- Purpose: communications, navigation, weather, Earth observation, science,
+  crewed station, Unknown; an object can have multiple purposes.
+- Inclination, period in minutes, and maximum absolute element age in days.
 
-The globe's object budget is in Display settings. Matching and displayed counts are
-separate; catalog pages do not limit the globe. Excluded selections stay pinned and
-inspectable. Classification source links and dates are in the inspector.
+Unknown means evidence is absent or conflicting. Group names do not establish
+purpose. Inspector evidence links identify classification sources.
+Age filters use simulation time in five-minute UI buckets. Sorting is stable;
+previous/next arrows navigate 200-record pages.
 
-The inspector reports latitude, longitude, altitude, inertial speed, element epoch,
-and observer geometry. Use **Locate object** to move the camera toward the selection.
-Dragging the globe changes the camera, not the observer's coordinates. Display
-settings control the grid, day/night lighting, selected track, and rendering quality.
-Balanced loads 4K Earth detail when zoomed in; High can load 8K on supported GPUs.
-Low keeps lightweight 2K imagery. See [Earth rendering](earth-rendering.md) for
-loading, fallback, and memory details.
-Display settings also includes terrain shading, optional borders/coastlines/city
-labels, and optional geometric footprint/horizon rings. The coverage rings are
-spherical zero-elevation illustrations, not sensor coverage or visible-pass
-predictions. Selected orbits distinguish dimmed past segments from brighter
-future segments, with direction arrows. Scroll zoom follows the cursor; dragging
-or scrolling interrupts automatic locate/reset movement.
+| Count | Meaning |
+| --- | --- |
+| Loaded | Complete active catalog |
+| Matching | Objects satisfying filters |
+| Displayed | Successfully sampled matching objects with valid time coverage |
+| + Selected object | Pinned selection outside the filtered budget |
 
-For clearer night-side ground, increase **Display settings > Night ground clarity**.
-The default is 50%; the reset icon restores it. Enable day/night lighting to use
-the control. Terrain shading adds subtle night-side relief in Balanced and High
-quality. This adjusts surface presentation, not city lights or observing forecasts.
-On narrower screens, use the catalog button and selected-object summary to open the
-collapsible panels.
+Globe limit ranges from 100 to 10,000, default 2,000. Catalog pages and globe
+budget are independent. Reduce the budget or playback speed if sampling cannot
+keep up. A higher budget increases propagation and rendering work.
 
-## Understand the clock
+## Clock and timezone
 
 | Control | Effect |
 | --- | --- |
-| Play / Pause | Start or stop simulation time |
-| Playback speed | Advance at 1x, 10x, 30x, or 60x |
-| Timeline / date inputs | Seek to a UTC instant |
-| Replay | Move near the catalog's recommended epoch and run at 30x |
-| Live | Follow the current wall-clock UTC |
+| Play / Pause | Advance or stop simulation time |
+| Speed | 1x, 10x, 30x, 60x |
+| Timeline / date entry | Seek to an instant |
+| Replay | Start one hour after the recommended element epoch, at 30x |
+| Live | Follow current wall-clock time |
 
-Replay prefers the ISS epoch when present, otherwise the first catalog object, and
-starts one hour after that epoch. If the recommended time is over a day away from
-the wall clock, initial startup chooses that historical time automatically.
+Replay prefers ISS, otherwise the first object. Startup uses the recommended time
+when it is over a day from the wall clock. Live does not download fresh elements.
+During playback the inspector updates at most once per real second; its sample
+UTC can lag the clock. Pause and wait for synchronization to compare exact readings
+with the selected marker.
 
-**Live does not mean fresh orbital elements.** Use Data & credits to check acquisition
-dates and the inspector to check element age. Long-range playback of old elements
-can be inaccurate or fail to propagate.
+Display settings accepts IANA zones such as `America/New_York`; the browser icon
+adopts the browser zone and reset restores UTC. Changing zone preserves the instant,
+observer, and forecasts. API requests, JSON exports, and calendar events remain UTC.
+Classification dates remain date-only.
 
-During playback, the globe moves between samples while the inspector updates at
-most once per real second. The inspector's exact-sample UTC may therefore differ
-from simulation UTC. Pause and wait for synchronization to compare the selected
-marker with exact readings. At that point they share one sample.
+Date entry uses the selected zone. Nonexistent spring-forward times are rejected;
+repeated fall-back times require Earlier or Later before applying. Cancel makes no
+seek. For example, New York `2026-11-01 01:30` maps to `05:30Z` or `06:30Z`.
+The day scrubber follows the actual civil day, including 23-, 25-, and fractional-hour
+days; offset labels distinguish repeated times. Keep browser timezone data current.
 
-## Forecast over a location
+## Forecasts and exports
 
-1. Select an object and open **Pass forecast**.
-2. Choose a preset, enter coordinates, pick a point on the globe, or use geolocation.
-3. Set observer elevation if known. It is WGS84 ellipsoidal height in meters; a
-   conventional altitude above sea level is not the same quantity.
-4. Choose the minimum satellite elevation and forecast mode. The UI searches the
-   next 24 hours from the simulation clock when requesting a prediction.
-5. Inspect results and the observer sky chart. Click a pass to pause at its best moment.
+1. Select an object and open Pass forecast.
+2. Choose a preset, enter coordinates, pick the globe, or use browser geolocation.
+3. Set observer elevation in meters above the WGS84 ellipsoid, if known.
+4. Choose minimum elevation and mode; predict the next 24 hours from simulation time.
+5. Click a pass to pause at its best moment; use the sky path slider to inspect it.
 
-Geolocation depends on browser permissions and a browser-supported secure context.
-Manual coordinates and presets work without it. Camera position does not determine
-observer location.
+All passes uses geometry. Viewing opportunities also requires satellite sunlight
+and observer solar altitude at or below the darkness threshold (default -6°;
+0°, -12°, -18° available). More negative means darker. A pass can contain several
+viewing windows. Re-run prediction after seeking to search from the new time.
+Geolocation needs browser permission and a supported secure context; presets and
+manual coordinates remain available.
 
-**All passes** reports geometric opportunities above the elevation threshold.
-**Viewing opportunities** additionally requires satellite sunlight and observer
-darkness. The default solar threshold is -6 degrees; the controls also offer 0,
--12, and -18 degrees. A more negative threshold requires a darker sky.
+These are potentially visible opportunities. Brightness, weather, terrain, and
+naked-eye detectability are unknown. Missing solar data leaves geometric forecasts
+available and reports viewing predictions as unavailable. Public elements and
+sampled paths do not support collision avoidance or safety-critical navigation.
 
-A pass can have several viewing windows when sunlight or darkness changes during
-the pass. The sky path slider inspects sampled directions through the selected
-interval. Forecast calculations are based on the simulation clock, not necessarily
-the current date. Use the prediction control again after seeking when you want a
-new search window.
+| Export | Contents |
+| --- | --- |
+| Telemetry JSON | Exact sample, UTC, revision, provenance, observer geometry |
+| Catalog JSON | All matching pages, capped at 100,000 records; revision changes stop export |
+| Calendar `.ics` | Full geometric passes or individual viewing windows for the active mode |
 
-No viewing windows can mean the object is in Earth's shadow, the observer is in
-daylight, or no pass meets the elevation threshold. Try All passes to separate
-geometry from illumination. Missing solar data is reported as unavailable, not as
-favorable viewing conditions.
+## Display settings
 
-## Exports
+| Quality | Close-up imagery | Pixel ratio cap | Approximate texture storage |
+| --- | --- | --- | --- |
+| Low | 2K day/night | 1 | 21 MiB |
+| Balanced | 4K day/night | 2 | 75 MiB |
+| High | 8K day, 4K night | 2.5 | 235 MiB |
 
-- **Satellite telemetry:** JSON containing the exact reading, its timestamp and
-  revision, orbital metadata, and observer geometry. `interpolated` is false.
-- **Catalog:** JSON for the currently filtered catalog table.
-- **Calendar:** `.ics` events for the active forecast mode. Geometric mode exports
-  full passes; viewing mode exports individual usable windows with their limitations.
+All modes start at 2K. Detail loads within 2.8 Earth radii and respects GPU texture
+limits. Failed detail falls back to lower resolution; reload to retry. One detail
+pair is retained; lowering quality releases incompatible detail. Terrain shading
+adds roughly 11 MiB and is omitted in Low. Estimates include texture mipmaps,
+excluding browser decoding, framebuffers, geometry, and driver memory.
 
-Calculations and exports use UTC. Display settings lets you choose a presentation
-timezone, default UTC. Date entry and the day scrubber then follow that zone without
-changing existing instants. See [timezones](timezones.md) for repeated/nonexistent
-local times. Calendar applications may display UTC events in their own timezone.
+Night ground clarity defaults to 50% and requires day/night lighting. It adjusts
+surface presentation without changing sunlight calculations, city lights, or forecasts.
+Terrain shading adds relief without displacing geometry or modeling obstructions.
+Borders/coastlines/cities are optional local contextual assets. Their failure does
+not block tracking. Imagery is static; [attribution](../ASSETS.md) must be retained.
 
-## Data controls and persistence
+Optional cyan footprint and amber observer-horizon rings use a spherical Earth,
+radius 6378.137 km. The footprint satisfies `cos(angular radius) = R/r`; the horizon
+intersects the observer tangent plane with the selected satellite's radius shell.
+They omit flattening, refraction, terrain, brightness, and weather and do not establish
+sensor/radio coverage. Forecasts use the backend WGS84 calculations.
 
-**Refresh catalog** requests eligible upstream updates, subject to cooldown. It
-updates the running catalog and cache, not the files shipped in the repository.
-**Update bundled data** is a separate local maintainer action, visible only when
-explicitly enabled. See [data-source maintenance](data-sources.md#publish-a-new-bundle).
+Past track segments are dimmed; arrows show increasing sample time. Shadow segments
+have separate colors. Scroll zoom follows the cursor; gestures cancel camera moves.
+Mobile catalog and inspector panels collapse behind their controls.
 
-Watchlist, observer settings, and display preferences persist in browser local
-storage. They are not user accounts, shared server settings, or cloud-synchronized
-data. Backend source configuration and cache persistence are independent of them.
-
-## Read results cautiously
-
-The globe is a visualization, tracks and sky paths are sampled, and public elements
-have age-dependent uncertainty. Potential visibility does not establish brightness,
-weather, terrain clearance, or naked-eye detectability. Do not use this tool for
-collision avoidance or safety-critical navigation. AI is not needed for any of the
-workflows described here.
+Watchlist, observer, filters, timezone, and display settings persist in browser local
+storage; search text does not. Data refresh behavior and recovery controls are in
+[operations](operations.md); source maintenance is in [data sources](data-sources.md).
