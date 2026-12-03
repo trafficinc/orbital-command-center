@@ -8,6 +8,7 @@ import type { MutableRefObject } from 'react';
 import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } from './types';
 import { exactAtClock, sampleBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
+import { OfflineMapLayer, parseMapManifest, parseTerrain } from './offline-maps';
 import { nightGroundParameters, NIGHT_GROUND_GLSL } from './night-ground';
 import { EARTH_RADIUS, earthVector as toVector, surfaceVector, markerStyle, worldUnitsPerPixel,
   earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, GLOBE_CITIES } from './globe-visuals';
@@ -18,6 +19,7 @@ type Props = {
   reading: ExactReading | null; playing: boolean; revision?: string;
   selected: string; track: Track | null; observer: Observer; preferences: Preferences;
   focusToken: number; resetToken: number; zoom: { token: number; direction: number };
+  mapFocus?: { token: number; lat: number; lon: number };
   pickingLocation: boolean; onSelect: (id: string) => void;
   onPickLocation: (lat: number, lon: number) => void; onFps: (fps: number) => void;
 };
@@ -29,6 +31,7 @@ export function Globe(props: Props) {
   latest.current = props;
   const [error, setError] = useState('');
   const [assetsLoaded, setAssetsLoaded] = useState(false);
+  const [mapStatus, setMapStatus] = useState('');
 
   useEffect(() => {
     if (!host.current) return;
@@ -53,7 +56,7 @@ export function Globe(props: Props) {
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
-    controls.minDistance = 1.55;
+    controls.minDistance = 1.06;
     controls.maxDistance = 36;
     controls.rotateSpeed = 0.6;
     controls.zoomSpeed = 0.65;
@@ -75,21 +78,29 @@ export function Globe(props: Props) {
     const earthMaterial = new THREE.ShaderMaterial({
       uniforms: { dayMap: { value: day }, nightMap: { value: night },
         normalMap: { value: flatNormal }, relief: { value: 0 },
+        tileMap: { value: day }, tileLayer: { value: 0 }, terrainStrength: { value: 0 },
         nightGroundAmbient: { value: nightGroundDefaults.ambient }, nightGroundGamma: { value: nightGroundDefaults.gamma },
         nightGroundRelief: { value: nightGroundDefaults.relief },
         sunDirection: { value: new THREE.Vector3(1, 0.3, 1).normalize() }, lighting: { value: 1 } },
-      vertexShader: `varying vec2 vUv; varying vec3 vNormal;
-        void main(){ vUv=uv; vNormal=normalize(mat3(modelMatrix)*normal);
+      vertexShader: `attribute vec2 localUv; varying vec2 vUv; varying vec2 vTileUv; varying vec3 vNormal; varying vec3 vTerrainNormal;
+        void main(){ vUv=uv; vTileUv=localUv; vNormal=normalize(mat3(modelMatrix)*normalize(position));
+          vTerrainNormal=normalize(mat3(modelMatrix)*normal);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `uniform sampler2D dayMap; uniform sampler2D nightMap; uniform sampler2D normalMap; uniform float relief;
-        uniform vec3 sunDirection; uniform float lighting; varying vec2 vUv; varying vec3 vNormal;
+        uniform sampler2D tileMap; uniform float tileLayer; uniform float terrainStrength;
+        uniform vec3 sunDirection; uniform float lighting; varying vec2 vUv; varying vec2 vTileUv; varying vec3 vNormal; varying vec3 vTerrainNormal;
         ${NIGHT_GROUND_GLSL}
         void main(){ vec3 day=texture2D(dayMap,vUv).rgb; vec3 night=texture2D(nightMap,vUv).rgb;
+          if(tileLayer>0.5){
+            vec2 edge=min(vTileUv,vec2(1.0)-vTileUv);
+            float blend=smoothstep(0.0,0.025,min(edge.x,edge.y));
+            day=mix(day,texture2D(tileMap,vTileUv).rgb,blend);
+          }
           vec3 normal=normalize(vNormal);
           vec3 tangent=abs(normal.y)>0.9999?vec3(1.0,0.0,0.0):normalize(vec3(normal.z,0.0,-normal.x));
           vec3 north=normalize(cross(normal,tangent));
           vec3 detail=texture2D(normalMap,vUv).xyz*2.0-1.0;
-          vec3 terrain=normalize(normal+relief*(tangent*detail.x+north*detail.y));
+          vec3 terrain=normalize(mix(normal,normalize(vTerrainNormal),terrainStrength)+relief*(tangent*detail.x+north*detail.y));
           float facing=dot(normal,sunDirection);
           float shade=max(dot(terrain,sunDirection),0.0);
           float light=smoothstep(-0.12,0.2,facing);
@@ -109,7 +120,15 @@ export function Globe(props: Props) {
         container.dataset.earthTextureWidth = String(width);
       });
     const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), earthMaterial);
+    // The base sphere has no local tile coordinates.
+    earth.geometry.setAttribute('localUv', earth.geometry.getAttribute('uv').clone());
     scene.add(earth);
+    let offlineMaps: OfflineMapLayer | null = null, mapManifestRequested = false;
+    let lastMapUpdate = 0, lastMapOptions = '', lastMapStatus = '';
+    const mapController = new AbortController();
+    const updateMapStatus = (message: string) => {
+      if (message !== lastMapStatus && !disposed) { lastMapStatus = message; setMapStatus(message); }
+    };
     const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.018, 64, 48), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.BackSide,
       vertexShader: `varying vec3 vNormal; varying vec3 vView;
@@ -216,7 +235,7 @@ export function Globe(props: Props) {
     let previousTrack: Track | null = null;
     let orbitClock = NaN, coverageKey = '';
     let directionalArrows: ReturnType<typeof splitOrbit>['arrows'] = [];
-    let lastFocus = 0, lastReset = 0, lastZoom = 0;
+    let lastFocus = 0, lastReset = 0, lastZoom = 0, lastMapFocus = 0;
     let lastQuality = '';
     let count = 0, fpsStart = performance.now(), lastFrame = performance.now();
     let previousFitDistance = 0;
@@ -498,7 +517,11 @@ export function Globe(props: Props) {
       if (current.resetToken !== lastReset) { lastReset = current.resetToken; focusTarget = initial.clone().normalize().multiplyScalar(fitDistance()); }
       if (current.zoom.token !== lastZoom) {
         lastZoom = current.zoom.token;
-        focusTarget = camera.position.clone().normalize().multiplyScalar(THREE.MathUtils.clamp(camera.position.length() * (current.zoom.direction > 0 ? 0.8 : 1.25), 1.55, 36));
+        focusTarget = camera.position.clone().normalize().multiplyScalar(THREE.MathUtils.clamp(camera.position.length() * (current.zoom.direction > 0 ? 0.8 : 1.25), 1.06, 36));
+      }
+      if (current.mapFocus && current.mapFocus.token !== lastMapFocus) {
+        lastMapFocus = current.mapFocus.token;
+        focusTarget = surfaceVector(current.mapFocus.lat, current.mapFocus.lon).multiplyScalar(1.18);
       }
       if (focusTarget) {
         controls.target.lerp(new THREE.Vector3(), Math.min(1, delta * 5));
@@ -506,10 +529,46 @@ export function Globe(props: Props) {
         if (camera.position.distanceTo(focusTarget) < 0.002) focusTarget = null;
       }
       controls.update(delta);
-      if (camera.position.length() < 1.55) { camera.position.setLength(1.55); controls.update(0); }
+      if (camera.position.length() < 1.06) { camera.position.setLength(1.06); controls.update(0); }
       container.dataset.cameraRadius = camera.position.length().toFixed(4);
+      container.dataset.cameraPosition = JSON.stringify(camera.position.toArray());
       container.dataset.cameraTarget = JSON.stringify(controls.target.toArray());
       if (baseReady) earthDetails.update(current.preferences.quality, camera.position.length());
+      const mapEnabled = current.preferences.offlineDetail !== false;
+      if (baseReady && mapEnabled && !mapManifestRequested) {
+        mapManifestRequested = true;
+        fetch('/assets/maps/manifest.json', { signal: mapController.signal }).then(response => {
+          if (!response.ok) throw new Error('Offline maps unavailable');
+          return response.json();
+        }).then(parseMapManifest).then(manifest => {
+          if (disposed) return;
+          offlineMaps = new OfflineMapLayer(manifest, earthMaterial, renderer.capabilities.getMaxAnisotropy(),
+            renderer.capabilities.maxTextureSize, url => detailLoader.loadAsync(url), async (url, signal) => {
+              const response = await fetch(url, { signal });
+              if (!response.ok) throw new Error('Terrain unavailable');
+              return parseTerrain(await response.json());
+            });
+          scene.add(offlineMaps.group);
+          container.dataset.offlineMapSource = manifest.imagery_source;
+          container.dataset.offlineMapDate = manifest.imagery_date;
+          container.dataset.offlineMapsAvailable = 'true';
+        }).catch(() => {
+          if (!disposed) { container.dataset.offlineMapsAvailable = 'false'; updateMapStatus('Global imagery · local'); }
+        });
+      }
+      const mapOptions = `${mapEnabled}:${current.preferences.quality}:${reliefEnabled}`;
+      if (offlineMaps && (real - lastMapUpdate > 200 || mapOptions !== lastMapOptions)) {
+        lastMapUpdate = real; lastMapOptions = mapOptions;
+        offlineMaps.update(camera, current.preferences.quality, mapEnabled, reliefEnabled);
+        const stats = offlineMaps.stats;
+        container.dataset.offlineMapTiles = String(stats.loaded);
+        container.dataset.regionalMapTiles = String(stats.regional);
+        container.dataset.offlineTerrainTiles = String(stats.terrain);
+        container.dataset.offlineMapPending = String(stats.pending);
+        container.dataset.offlineMapReady = String(stats.ready);
+        updateMapStatus(stats.regional ? `Regional imagery · 500 m${stats.terrain ? ' · terrain' : ''}` :
+          stats.loaded ? 'Global imagery · 2 km' : 'Global imagery · local');
+      }
       renderer.render(scene, camera);
       count++;
       if (real - fpsStart > 1500) {
@@ -523,7 +582,8 @@ export function Globe(props: Props) {
 
     return () => {
       disposed = true; renderer.setAnimationLoop(null); resizeObserver.disconnect();
-      controls.removeEventListener('start', cancelFocus); controls.dispose(); geographicController.abort();
+      controls.removeEventListener('start', cancelFocus); controls.dispose(); geographicController.abort(); mapController.abort();
+      offlineMaps?.dispose();
       cityLabels.forEach(city => city.element.remove());
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
@@ -542,6 +602,11 @@ export function Globe(props: Props) {
   return <div ref={host} className={`globe-stage ${props.pickingLocation ? 'picking-location' : ''}`} data-assets-loaded={assetsLoaded}>
     <div className="satellite-label" ref={label}><span className="label-rule" />
       <strong>{selected?.name || 'Selected object'}</strong><span>NORAD {props.selected}</span>
+    </div>
+    <div className="map-attribution" aria-label="Map imagery attribution">
+      {mapStatus && <span>{mapStatus}</span>}
+      <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/" target="_blank" rel="noreferrer" title="NASA Blue Marble, June 2004 composite">NASA imagery</a>
+      <a href="/assets/maps/ATTRIBUTION.txt" target="_blank" rel="noreferrer">Terrain credits</a>
     </div>
     {error && <div className="canvas-error" role="alert">{error}</div>}
   </div>;

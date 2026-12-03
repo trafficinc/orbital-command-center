@@ -38,6 +38,13 @@ with tempfile.TemporaryDirectory(prefix='orbital-offline-') as directory:
                      '/assets/earth-normal-2k.png', '/assets/earth-borders.geojson', '/assets/earth-coastlines.geojson']:
             response = client.get(path)
             assert response.status_code == 200 and response.content, path
+        maps = payload(client.get('/assets/maps/manifest.json'))
+        assert maps['version'] == 1 and maps['tiles']
+        for tile in [maps['tiles'][0], next(tile for tile in maps['tiles'] if tile.get('terrain'))]:
+            assert client.get('/assets/maps/' + tile['image']).status_code == 200
+            if tile.get('terrain'):
+                assert payload(client.get('/assets/maps/' + tile['terrain']))['heights_m']
+        assert client.get('/assets/maps/ATTRIBUTION.txt').status_code == 200
         page = payload(client.post('/api/catalog/search', json={'limit': 10, 'catalog_revision': status['catalog_revision']}))
         assert page['total'] == status['count'] and page['satellites']
         display = payload(client.post('/api/catalog/display', json={'budget': 100, 'catalog_revision': status['catalog_revision']}))

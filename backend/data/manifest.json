@@ -1,44 +1,44 @@
 {
   "checksums": {
-    "galileo.json": "1a8ddf4ccb3155223f26170bf679ad767e6f4ebda2d608187a680341ed50ad7e",
-    "gps.json": "aad2a8af90592aa7ed63ac7994df07c6f53348bef51b76f9fe9fa47825067594",
-    "oneweb.json": "e8b5f44d247f30bb79b224864bdfa45676a6c82f22fd3acf771bc8d1c5173c98",
-    "science.json": "4c219f0826f12dcbdab7305a93092dfa203fdaa00e5b55957777b4df85dcb112",
-    "starlink.json": "efaea2ddb1d804b0c5863d34307a8585be3005edd0794f101ef04c4f592770be",
-    "stations.json": "19091a67a2be6c4bb12147d8861525d0d3ba909c7c073cde39e1301a8c2c28a7",
-    "visual.json": "f4e11e04e04ed709d8b24f85f27e49b8890f3b3932aa34edfa9b6254c0eb39b8",
-    "weather.json": "a3ac8e0d8374b33d10d754b1f3820ba62fc5c039f0fe82a047e5b04a59f4cead"
+    "galileo.json": "324a2774d70b735b31ebfb89d63a7772f4d51a0988a9f3161d484eca1168882a",
+    "gps.json": "155298f28dcde14ab1ca71c417f6c7eca43bbe9b527ab57090c9c8b1a5b087c4",
+    "oneweb.json": "f439a441e4cd74da87def6b2d965dbd9ae3bca00811dd77fff6f9a4aafdb96f9",
+    "science.json": "c4d0ad04058c5ec08cdb0617d6a0467ef8aa026480b0aabce3e86e7abb4acfc5",
+    "starlink.json": "1312d0e6723bdf1fc742392d6f28da4add12cf21f01772bdcc524d53c0429cfb",
+    "stations.json": "a76374aa5872603fb498c69447d45ed45dece364ca95f012d9b03140650fe308",
+    "visual.json": "f3fdef3ef9e514b2e77ca9f7a53c0249131d999b66b81129055bf77833e4bcbe",
+    "weather.json": "6ef6a722e5ff5270653dbd35490c9edc008771b020374aa161f377e2b2913b03"
   },
   "counts": {
-    "galileo": 31,
+    "galileo": 32,
     "gps-ops": 32,
     "oneweb": 651,
-    "science": 46,
-    "starlink": 11125,
-    "stations": 22,
+    "science": 44,
+    "starlink": 11177,
+    "stations": 18,
     "visual": 156,
-    "weather": 73
+    "weather": 75
   },
-  "downloaded_at": "2026-10-15T20:04:12.981490+00:00",
+  "downloaded_at": "2026-12-03T18:27:35.305583+00:00",
   "downloads": {
-    "galileo": "2026-10-15T19:19:00.446539+00:00",
-    "gps-ops": "2026-10-11T16:18:17.007685+00:00",
-    "oneweb": "2026-10-15T20:04:12.981490+00:00",
-    "science": "2026-10-15T19:19:00.930405+00:00",
-    "starlink": "2026-10-15T20:04:09.980123+00:00",
-    "stations": "2026-10-11T16:18:16.256509+00:00",
-    "visual": "2026-10-11T16:18:16.643578+00:00",
-    "weather": "2026-10-15T19:19:00.236847+00:00"
+    "galileo": "2026-12-03T18:27:27.679951+00:00",
+    "gps-ops": "2026-12-03T18:27:26.760641+00:00",
+    "oneweb": "2026-12-03T18:27:35.305583+00:00",
+    "science": "2026-12-03T18:27:28.154187+00:00",
+    "starlink": "2026-12-03T18:27:31.421406+00:00",
+    "stations": "2026-12-03T18:27:25.648015+00:00",
+    "visual": "2026-12-03T18:27:26.313118+00:00",
+    "weather": "2026-12-03T18:27:27.273387+00:00"
   },
   "groups": [
     "galileo",
     "gps-ops",
+    "oneweb",
     "science",
+    "starlink",
     "stations",
     "visual",
-    "weather",
-    "starlink",
-    "oneweb"
+    "weather"
   ],
   "provider": "CelesTrak",
   "providers": {
@@ -75,6 +75,6 @@
       "provider": "celestrak"
     }
   },
-  "revision": "8be0f3f2a5fd7a51",
-  "updated_at": "2026-10-15T20:04:13.160790+00:00"
+  "revision": "3d002b3c9c92bc89",
+  "updated_at": "2026-12-03T18:27:35.486435+00:00"
 }

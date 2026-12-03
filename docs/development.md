@@ -112,6 +112,7 @@ Start the app in another terminal, then run:
 npx playwright install chromium
 npm run test:browser
 npm run test:browser:earth
+npm run test:browser:maps
 npm run test:browser:recovery
 npm run test:browser:catalog
 ```
@@ -153,6 +154,29 @@ Keep the 2,000 default until measured browser sign-off. Proposed reference-machi
 targets: startup <2 s, filtered page <100 ms, 2,000-object/180 s buffer <2 s and exact
 p95 <500 ms; 10,000-object buffer <8 s; desktop ≥50 FPS and mobile ≥30 FPS at its
 chosen budget. These are targets, not verified portable guarantees or CI assertions.
+
+## Offline map preparation
+
+The checked-in pack runs without preparation dependencies or network access. To
+rebuild it, install the optional image tool and explicitly allow source downloads:
+
+```sh
+.venv/bin/pip install -r backend/requirements-maps.txt
+.venv/bin/python scripts/prepare-maps.py --terrain --download
+npm run test:maps
+npm run build
+```
+
+Sources are cached in ignored `artifacts/map-sources/`; omit `--download` for a fully
+local rebuild. `--source-dir PATH` changes that preparation cache. `--regions europe`
+limits regional coverage; global tiles are always included. Output lives in
+`frontend/public/assets/maps/`, including manifest/provenance and separate elevation
+grids; commit it with the resized global fallbacks and preserve attribution. Keep
+Pillow out of core runtime requirements. Preparation needs enough RAM to decode the
+large source rasters. [offline-maps.ts](../frontend/src/offline-maps.ts) validates local
+paths, chooses visible tiles, bounds loads/GPU residency, and disposes obsolete images.
+Runtime map requests must stay on the application origin. Browser map checks block
+all external requests and exercise each region, missing files, and mobile controls.
 
 ## Release checklist
 

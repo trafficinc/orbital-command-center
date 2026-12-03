@@ -94,14 +94,32 @@ sampled paths do not support collision avoidance or safety-critical navigation.
 All modes start at 2K. Detail loads within 2.8 Earth radii and respects GPU texture
 limits. Failed detail falls back to lower resolution; reload to retry. One detail
 pair is retained; lowering quality releases incompatible detail. Terrain shading
-adds roughly 11 MiB and is omitted in Low. Estimates include texture mipmaps,
+adds roughly 11 MiB for the normal map and is omitted in Low. Estimates include texture mipmaps,
 excluding browser decoding, framebuffers, geometry, and driver memory.
 
 Night ground clarity defaults to 50% and requires day/night lighting. It adjusts
 surface presentation without changing sunlight calculations, city lights, or forecasts.
-Terrain shading adds relief without displacing geometry or modeling obstructions.
+Terrain shading enables local elevation geometry where available; elsewhere the
+normal map supplies visual relief. Neither models forecast terrain obstructions.
 Borders/coastlines/cities are optional local contextual assets. Their failure does
 not block tracking. Imagery is static; [attribution](../ASSETS.md) must be retained.
+
+Offline map detail is enabled by default in Balanced/High. Global tiles offer roughly
+2 km imagery; close-up tiles cover the United States, Canada, and Europe at roughly
+500 m. Use Display settings > View map region to fly there without moving the observer.
+Zoom can approach 1.06 Earth radii. These June 2004 composites show landscape features,
+not streets or individual buildings.
+
+The bundled map pack occupies about 101 MB. Only nearby tiles load: up to eight in
+Balanced or twelve in High, plus two in-flight images (about 74/111 MiB of additional
+GPU textures). Lowering quality or disabling detail releases them. Missing tiles use
+the global fallback; missing elevation keeps imagery available. All files are served
+locally without keys or runtime internet. Reload retries failed files.
+
+Regional terrain grids use Mapzen zoom-5 elevation data at true scale, with roughly
+kilometer-scale source spacing and coarser display meshes. Heights have source-dependent
+vertical datums, are clamped at sea level for display, and feather at tile boundaries.
+They never replace WGS84 observer height or change sunlight/visibility predictions.
 
 Optional cyan footprint and amber observer-horizon rings use a spherical Earth,
 radius 6378.137 km. The footprint satisfies `cos(angular radius) = R/r`; the horizon

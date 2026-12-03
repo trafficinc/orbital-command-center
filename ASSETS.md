@@ -11,7 +11,8 @@
 | `backend/data/starlink.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=json | Real Starlink GP records; acquisition time in manifest.json |
 | `backend/data/oneweb.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=oneweb&FORMAT=json | Real OneWeb GP records; acquisition time in manifest.json |
 | `backend/data/demo.tle` | https://rhodesmill.org/skyfield/earth-satellites.html | Historical ISS reference fixture, January 2014 |
-| `frontend/public/assets/earth-day*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Day Map, CC BY 4.0; original 8K and resized 4K/2K derivatives |
+| `frontend/public/assets/earth-day*.jpg`, `assets/maps/*.jpg` | https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/ | NASA Blue Marble June 2004; resized fallbacks and geographic tiles |
+| `frontend/public/assets/maps/*-terrain.json` | https://registry.opendata.aws/terrain-tiles/ | Mapzen terrain sampled to display grids; [contributors and terms](frontend/public/assets/maps/ATTRIBUTION.txt) |
 | `frontend/public/assets/earth-night-*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Night Map, CC BY 4.0; resized 4K/2K derivatives |
 | `frontend/public/assets/earth-normal-2k.png` | https://www.solarsystemscope.com/textures/download/2k_earth_normal_map.tif | Solar System Scope / INOVE, CC BY 4.0; TIFF converted to PNG |
 | `frontend/public/assets/earth-borders.geojson` and `earth-coastlines.geojson` | https://github.com/nvkelso/natural-earth-vector/tree/master/geojson | Natural Earth 1:110m boundaries and coastlines, public domain |
@@ -22,7 +23,7 @@ Retain these attributions with redistributed assets. CelesTrak's update policy
 is https://celestrak.org/usage-policy.php. Snapshot data is not a substitute for
 current elements; acquisition time and element epoch are separate fields.
 
-Earth imagery is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Solar System Scope night imagery and normal map are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 See [full attribution and modifications](frontend/public/assets/EARTH-ATTRIBUTION.md)
 and [rendering policies](docs/user-guide.md#display-settings).
 

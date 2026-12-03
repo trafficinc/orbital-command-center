@@ -16,12 +16,13 @@ async function pixels(page) {
     const gl = canvas.getContext('webgl2');
     const bytes = new Uint8Array(canvas.width * canvas.height * 4);
     gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
-    let lit = 0, varied = 0;
+    let lit = 0, varied = 0, surface = 0;
     for (let i = 4; i < bytes.length; i += 16) {
       if (bytes[i] + bytes[i + 1] + bytes[i + 2] > 60) lit++;
+      if (bytes[i + 3] > 0) surface++;
       if (Math.abs(bytes[i] - bytes[i - 4]) > 4) varied++;
     }
-    return { lit, varied, maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE), width: canvas.width, cssWidth: canvas.clientWidth };
+    return { lit, varied, surface, maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE), width: canvas.width, cssWidth: canvas.clientWidth };
   });
 }
 
@@ -67,7 +68,15 @@ async function rotateToLand(page) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.345, { steps: 16 });
-  await page.mouse.up(); await page.waitForTimeout(900);
+  await page.mouse.up();
+  await page.evaluate(() => { window.earthCameraCheck = { position: '', since: performance.now() }; });
+  await page.waitForFunction(() => {
+    const check = window.earthCameraCheck;
+    const position = JSON.parse(document.querySelector('.globe-stage').dataset.cameraPosition).map(value => value.toFixed(5)).join(',');
+    if (check.position !== position) { check.position = position; check.since = performance.now(); }
+    return performance.now() - check.since > 500;
+  });
+  await page.waitForSelector('.globe-stage[data-offline-map-ready="true"]');
 }
 
 try {
@@ -82,6 +91,14 @@ try {
     await page.goto(url);
     await page.waitForSelector('.globe-stage[data-assets-loaded="true"]');
     assert((await pixels(page)).lit > 2000);
+    // The closer zoom can fill the frame with featureless Atlantic water. Use known land for detail assertions.
+    await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();
+    await page.getByLabel('View map region').selectOption('europe');
+    await page.waitForFunction(() => {
+      const [x, y, z] = JSON.parse(document.querySelector('.globe-stage').dataset.cameraPosition);
+      return Math.abs(Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI - 49) < 0.3 &&
+        Math.abs(Math.atan2(-z, x) * 180 / Math.PI - 9) < 0.3;
+    });
     await zoom(page);
     const supported = (await pixels(page)).maxTextureSize;
     await page.waitForSelector(`.globe-stage[data-earth-texture-width="${supported >= 4096 ? 4096 : 2048}"]`);
@@ -124,8 +141,8 @@ try {
     await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.45);
     await page.mouse.wheel(0, -500); await page.waitForTimeout(700);
     const sceneCamera = await page.locator('.globe-stage').evaluate(stage => ({ radius: Number(stage.dataset.cameraRadius), target: JSON.parse(stage.dataset.cameraTarget) }));
-    assert(sceneCamera.radius >= 1.55 && Math.hypot(...sceneCamera.target) <= 0.4001, 'Cursor zoom stays outside Earth with a bounded target');
-    assert((await pixels(page)).lit > 2000);
+    assert(sceneCamera.radius >= 1.06 && Math.hypot(...sceneCamera.target) <= 0.4001, 'Cursor zoom stays outside Earth with a bounded target');
+    assert((await pixels(page)).surface > 2000, 'Cursor zoom retains rendered ground even on a dark ocean');
     await quality(page, 'low');
     await page.waitForSelector('.globe-stage[data-earth-texture-width="2048"]');
     await page.waitForSelector('.globe-stage[data-terrain-enabled="false"]');
@@ -140,14 +157,14 @@ try {
   await page.goto(url); await page.waitForSelector('.globe-stage[data-assets-loaded="true"]');
   await zoom(page); await page.waitForTimeout(1000);
   assert.equal(await page.locator('.globe-stage').getAttribute('data-earth-texture-width'), '2048');
-  assert((await pixels(page)).lit > 2000, 'Detail failure leaves base globe usable');
+  assert((await pixels(page)).surface > 2000, 'Detail failure leaves base globe usable, including dark ocean');
   await page.close();
   const fallback = await browser.newPage();
   await fallback.addInitScript(() => localStorage.setItem('orbital-preferences', JSON.stringify({ grid: false, lighting: true, trail: true, quality: 'balanced', geography: true, relief: true })));
   await fallback.route('**/assets/earth-normal-2k.png', route => route.abort());
   await fallback.route('**/assets/*.geojson', route => route.abort());
   await fallback.goto(url); await fallback.waitForSelector('.globe-stage[data-assets-loaded="true"][data-terrain-loaded="unavailable"][data-geography-loaded="unavailable"]');
-  assert((await pixels(fallback)).lit > 2000, 'Unavailable optional layers cannot blank the globe');
+  assert((await pixels(fallback)).surface > 2000, 'Unavailable optional layers cannot blank the globe');
   await fallback.close();
   for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport });
