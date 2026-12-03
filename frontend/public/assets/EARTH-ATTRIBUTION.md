@@ -37,9 +37,15 @@ earth-normal-2k.png is the 2048 x 1024 TIFF normal map converted to PNG with
 macOS sips, with no resizing. It is sampled as linear normal data, not color.
 
 earth-borders.geojson and earth-coastlines.geojson are original Natural Earth
-1:110m GeoJSON datasets, downloaded 2026-10-12 from:
-- https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_boundary_lines_land.geojson
-- https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_coastline.geojson
+1:50m GeoJSON datasets, downloaded 2026-12-03 from:
+- https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_boundary_lines_land.geojson
+- https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_coastline.geojson
+
+earth-countries.json contains country/territory display names, label anchors,
+label ranks, and minimum zoom derived from Natural Earth's 1:50m Admin 0 Countries:
+https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson
+Source URL, download date, and source SHA-256 are included in the file. Geometry
+and unrelated attributes are omitted; labels retain the dataset's cartographic names.
 
 Natural Earth vector data is public domain:
 https://www.naturalearthdata.com/about/terms-of-use/

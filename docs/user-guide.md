@@ -101,8 +101,13 @@ Night ground clarity defaults to 50% and requires day/night lighting. It adjusts
 surface presentation without changing sunlight calculations, city lights, or forecasts.
 Terrain shading enables local elevation geometry where available; elsewhere the
 normal map supplies visual relief. Neither models forecast terrain obstructions.
-Borders/coastlines/cities are optional local contextual assets. Their failure does
-not block tracking. Imagery is static; [attribution](../ASSETS.md) must be retained.
+Country borders, Country names, Coastlines, and City names have independent toggles
+in Display settings. Names adapt to zoom, hide behind Earth, and avoid each other
+and the controls. Map contrast (default 50%) adjusts land/water contrast and color;
+0% restores the source colors. Settings persist locally. Saved combined geography
+settings retain their borders, coasts, and cities. Geographic layers use bundled
+Natural Earth data; missing files leave tracking and other layers available. Imagery
+is static; [attribution](../ASSETS.md) must be retained.
 
 Offline map detail is enabled by default in Balanced/High. Global tiles offer roughly
 2 km imagery; close-up tiles cover the United States, Canada, and Europe at roughly

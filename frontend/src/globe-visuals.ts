@@ -96,7 +96,7 @@ export function splitOrbit(track: Track, now: number) {
   return { past, future, arrows: arrows.slice(0, 6), covered: now >= times[0] && now <= times.at(-1)! };
 }
 
-export function geographicSegments(data: unknown) {
+export function geographicSegments(data: unknown, radius = 1.004) {
   const collection = data as { type?: string; features?: { geometry?: { type?: string; coordinates?: unknown } }[] };
   if (collection?.type !== 'FeatureCollection' || !Array.isArray(collection.features)) throw new Error('Invalid geographic collection');
   const positions: number[] = [];
@@ -114,7 +114,7 @@ export function geographicSegments(data: unknown) {
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1], b = points[i], steps = Math.max(1, Math.ceil(a.angleTo(b) / 0.01));
         const rotation = new THREE.Quaternion().setFromUnitVectors(a, b);
-        const pointAt = (fraction: number) => a.clone().applyQuaternion(new THREE.Quaternion().slerp(rotation, fraction)).multiplyScalar(1.004);
+        const pointAt = (fraction: number) => a.clone().applyQuaternion(new THREE.Quaternion().slerp(rotation, fraction)).multiplyScalar(radius);
         for (let j = 0; j < steps; j++) positions.push(...pointAt(j / steps).toArray(), ...pointAt((j + 1) / steps).toArray());
       }
     }
@@ -130,3 +130,15 @@ export const GLOBE_CITIES = [
   { name: 'Los Angeles', lat: 34.052, lon: -118.244 }, { name: 'Sao Paulo', lat: -23.551, lon: -46.633 },
   { name: 'Mexico City', lat: 19.433, lon: -99.133 }, { name: 'Paris', lat: 48.857, lon: 2.352 },
 ];
+
+// Partition static lines so close-up views do not submit the entire world's geometry.
+export function geographicChunks(positions: number[], degrees = 15) {
+  const chunks = new Map<string, number[]>();
+  for (let i = 0; i < positions.length; i += 6) {
+    const midpoint = new THREE.Vector3(positions[i] + positions[i + 3], positions[i + 1] + positions[i + 4], positions[i + 2] + positions[i + 5]).normalize();
+    const lat = THREE.MathUtils.radToDeg(Math.asin(midpoint.y)), lon = THREE.MathUtils.radToDeg(Math.atan2(-midpoint.z, midpoint.x));
+    const key = `${Math.floor((lon + 180) / degrees)}:${Math.floor((lat + 90) / degrees)}`;
+    const chunk = chunks.get(key) || []; chunk.push(...positions.slice(i, i + 6)); chunks.set(key, chunk);
+  }
+  return [...chunks.values()];
+}

@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory(prefix='orbital-offline-') as directory:
                      '/assets/earth-normal-2k.png', '/assets/earth-borders.geojson', '/assets/earth-coastlines.geojson']:
             response = client.get(path)
             assert response.status_code == 200 and response.content, path
+        assert payload(client.get('/assets/earth-countries.json'))['labels']
         maps = payload(client.get('/assets/maps/manifest.json'))
         assert maps['version'] == 1 and maps['tiles']
         for tile in [maps['tiles'][0], next(tile for tile in maps['tiles'] if tile.get('terrain'))]:

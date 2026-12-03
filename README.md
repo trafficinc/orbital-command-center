@@ -1,4 +1,4 @@
-# Orbital Command Center
+![Orbital Command Center — Earth photographed by Apollo 17](docs/assets/readme-banner.png)
 
 Track Earth-orbiting satellites on a Three.js globe, inspect orbital telemetry,
 replay time, and forecast passes over a location. Python, Skyfield/SGP4, bundled

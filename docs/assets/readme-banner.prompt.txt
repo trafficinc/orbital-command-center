@@ -1,0 +1,7 @@
+Source: NASA / Apollo 17, The Blue Marble, December 7, 1972.
+Source page: https://science.nasa.gov/svs/the-blue-marble-from-apollo-17-101/
+Source image: https://assets.science.nasa.gov/content/dam/science/cds/svs/a030000/a030600/a030613/blue_marble_apollo_17_19721207_print.jpg
+Method: built-in image_gen edit; title typography and banner composition added.
+Final prompt:
+Use case: compositing. Asset type: GitHub README banner, a wide landscape 3:1 canvas, 1536 by 512 pixels. Edit target: the attached authentic NASA Apollo 17 Blue Marble photograph. Preserve the photographed Earth exactly: same continents, cloud formations, colors, photographic detail, and orientation. Do not redraw, invent or reinterpret the planet. Extend its black background horizontally into a restrained dark charcoal banner. Place the photographic Earth toward the right, scaled to nearly the banner height, while leaving generous dark space to the left. Overlay this exact title in large crisp white modern sans-serif type, easy to read when the banner is shown at 850 px wide: "Orbital Command Center". The title may wrap over two lines, with "Orbital" on the first and "Command Center" on the second. Keep all letters comfortably inside the banner. A very small cyan accent line may complement the typography. No other words, slogans, logos, watermarks, spacecraft, fabricated stars, or HUD graphics. This is a clean photographic title treatment for an existing project, not a new illustration.
+

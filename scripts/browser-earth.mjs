@@ -96,8 +96,8 @@ try {
     await page.getByLabel('View map region').selectOption('europe');
     await page.waitForFunction(() => {
       const [x, y, z] = JSON.parse(document.querySelector('.globe-stage').dataset.cameraPosition);
-      return Math.abs(Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI - 49) < 0.3 &&
-        Math.abs(Math.atan2(-z, x) * 180 / Math.PI - 9) < 0.3;
+      return Math.abs(Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI - 50.5) < 0.3 &&
+        Math.abs(Math.atan2(-z, x) * 180 / Math.PI - 10) < 0.3;
     });
     await zoom(page);
     const supported = (await pixels(page)).maxTextureSize;
@@ -113,7 +113,7 @@ try {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.6, { steps: 20 }); await page.mouse.up();
     await page.waitForTimeout(800);
-    assert((await pixels(page)).lit > 2000, 'Rotated close-up remains framed');
+    assert((await pixels(page)).surface > 2000, 'Rotated close-up retains rendered surface, including dark water');
     await page.screenshot({ path: `artifacts/earth-rotated-${viewport.width}.png` });
     await page.getByRole('button', { name: 'Replay', exact: true }).click();
     await page.waitForSelector('.globe-stage[data-future-orbit-visible="true"][data-past-orbit-visible="true"]');
@@ -121,14 +121,16 @@ try {
     await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();
     await page.getByLabel('Terrain shading', { exact: true }).check();
     await page.getByLabel('Day / night lighting', { exact: true }).check();
-    await page.getByLabel('Borders, coastlines & cities', { exact: true }).check();
+    for (const name of ['Country borders', 'Coastlines', 'City names']) await page.getByLabel(name, { exact: true }).check();
     await page.getByLabel('Geometric footprint & horizon', { exact: true }).check();
     await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await page.waitForSelector('.globe-stage[data-geography-loaded="true"][data-terrain-enabled="true"][data-coverage-visible="true"]');
+    // Pausing starts a fresh orbital buffer; wait for its track to resynchronize after loading overlays.
+    await page.waitForSelector('.globe-stage[data-future-orbit-visible="true"][data-past-orbit-visible="true"]');
     const visual = await page.locator('.globe-stage').evaluate(stage => ({
       arrowCount: Number(stage.dataset.orbitArrowCount), cities: Number(stage.dataset.cityLabelCount),
       revision: stage.dataset.orbitRevision, markerPixels: Number(stage.dataset.markerPixels) }));
-    assert(visual.arrowCount > 0 && visual.arrowCount <= 6 && visual.cities <= 6 && visual.markerPixels >= 2);
+    assert(visual.arrowCount > 0 && visual.arrowCount <= 6 && visual.cities <= 6 && visual.markerPixels >= 2, JSON.stringify(visual));
     assert.equal(visual.revision, (await (await page.request.get(`${url}/api/status`)).json()).revision);
     const labels = await page.locator('.globe-city-label:not([hidden])').evaluateAll(elements => elements.map(element => {
       const rect = element.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };

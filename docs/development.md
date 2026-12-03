@@ -113,6 +113,7 @@ npx playwright install chromium
 npm run test:browser
 npm run test:browser:earth
 npm run test:browser:maps
+npm run test:browser:map-labels
 npm run test:browser:recovery
 npm run test:browser:catalog
 ```

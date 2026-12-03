@@ -7,7 +7,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 await build({ entryPoints: ['frontend/src/globe-visuals.ts'], outfile: 'artifacts/globe-visuals.js',
   bundle: true, platform: 'node', format: 'esm', external: ['three'] });
 const { EARTH_RADIUS, earthVector, surfaceVector, markerStyle, worldUnitsPerPixel,
-  earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, GLOBE_CITIES } = await import('../artifacts/globe-visuals.js');
+  earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, geographicChunks, GLOBE_CITIES } = await import('../artifacts/globe-visuals.js');
 const near = (a, b, tolerance = 1e-8) => assert(Math.abs(a - b) < tolerance, `${a} should match ${b}`);
 assert.deepEqual(earthVector([EARTH_RADIUS, 0, 0]).toArray(), [1, 0, -0]);
 near(surfaceVector(0, 0).distanceTo(new THREE.Vector3(1, 0, 0)), 0);
@@ -73,6 +73,10 @@ for (const path of ['earth-borders.geojson', 'earth-coastlines.geojson']) {
   const data = JSON.parse(await readFile(`frontend/public/assets/${path}`, 'utf8'));
   const vertices = geographicSegments(data);
   assert(vertices.length > 1000 && vertices.length % 6 === 0);
+  const chunks = geographicChunks(vertices);
+  assert(chunks.length > 10 && chunks.length <= 288);
+  assert.equal(chunks.reduce((sum, chunk) => sum + chunk.length, 0), vertices.length, 'Culling preserves every boundary segment');
+  assert(chunks.every(chunk => chunk.length % 6 === 0));
   for (let i = 0; i < vertices.length; i += 3) near(Math.hypot(...vertices.slice(i, i + 3)), 1.004, 1e-6);
 }
 const dateline = geographicSegments({ type: 'FeatureCollection', features: [{ geometry: { type: 'LineString', coordinates: [[179, 0], [-179, 0]] } }] });

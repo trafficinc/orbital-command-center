@@ -6,7 +6,7 @@ const python = process.env.PYTHON_BIN || (existsSync('.venv/bin/python') ? '.ven
   existsSync('.venv/Scripts/python.exe') ? '.venv/Scripts/python.exe' : 'python3');
 const env = { ...process.env, PYTHON_BIN: python };
 const scripts = ['typecheck', 'build', 'test:forecast', 'test:orbital', 'test:bundle', 'test:sources',
-  'test:catalog', 'test:timezone', 'test:startup', 'test:earth', 'test:visuals', 'test:recovery', 'test:night-ground', 'test:maps'];
+  'test:catalog', 'test:timezone', 'test:startup', 'test:earth', 'test:visuals', 'test:recovery', 'test:night-ground', 'test:maps', 'test:map-labels'];
 for (const [command, args] of [...scripts.map(script => [npm, ['run', script]]),
   [python, ['-m', 'pytest', 'backend/tests', '-q']], [python, ['-m', 'pip', 'check']], [npm, ['run', 'smoke:offline']]]) {
   const result = spawnSync(command, args, { stdio: 'inherit', env, timeout: 180000, shell: process.platform === 'win32' && command === npm });

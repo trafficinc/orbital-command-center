@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -9,9 +11,11 @@ import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } 
 import { exactAtClock, sampleBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
 import { OfflineMapLayer, parseMapManifest, parseTerrain } from './offline-maps';
+import { countryPlacements, mapLayers, mapContrast, MAP_CONTRAST_GLSL, parseCountryLabels } from './map-labels';
+import type { CountryLabel } from './map-labels';
 import { nightGroundParameters, NIGHT_GROUND_GLSL } from './night-ground';
 import { EARTH_RADIUS, earthVector as toVector, surfaceVector, markerStyle, worldUnitsPerPixel,
-  earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, GLOBE_CITIES } from './globe-visuals';
+  earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, geographicChunks, GLOBE_CITIES } from './globe-visuals';
 
 type Props = {
   clock: MutableRefObject<number>; snapshot: Snapshot | null; satellites: Satellite[];
@@ -79,6 +83,7 @@ export function Globe(props: Props) {
       uniforms: { dayMap: { value: day }, nightMap: { value: night },
         normalMap: { value: flatNormal }, relief: { value: 0 },
         tileMap: { value: day }, tileLayer: { value: 0 }, terrainStrength: { value: 0 },
+        mapContrast: { value: mapContrast(latest.current.preferences.mapContrast) },
         nightGroundAmbient: { value: nightGroundDefaults.ambient }, nightGroundGamma: { value: nightGroundDefaults.gamma },
         nightGroundRelief: { value: nightGroundDefaults.relief },
         sunDirection: { value: new THREE.Vector3(1, 0.3, 1).normalize() }, lighting: { value: 1 } },
@@ -90,12 +95,14 @@ export function Globe(props: Props) {
         uniform sampler2D tileMap; uniform float tileLayer; uniform float terrainStrength;
         uniform vec3 sunDirection; uniform float lighting; varying vec2 vUv; varying vec2 vTileUv; varying vec3 vNormal; varying vec3 vTerrainNormal;
         ${NIGHT_GROUND_GLSL}
+        ${MAP_CONTRAST_GLSL}
         void main(){ vec3 day=texture2D(dayMap,vUv).rgb; vec3 night=texture2D(nightMap,vUv).rgb;
           if(tileLayer>0.5){
             vec2 edge=min(vTileUv,vec2(1.0)-vTileUv);
             float blend=smoothstep(0.0,0.025,min(edge.x,edge.y));
             day=mix(day,texture2D(tileMap,vTileUv).rgb,blend);
           }
+          day=mapSurface(day);
           vec3 normal=normalize(vNormal);
           vec3 tangent=abs(normal.y)>0.9999?vec3(1.0,0.0,0.0):normalize(vec3(normal.z,0.0,-normal.x));
           vec3 north=normalize(cross(normal,tangent));
@@ -159,7 +166,16 @@ export function Globe(props: Props) {
 
     const geographic = new THREE.Group();
     scene.add(geographic);
-    let geographyRequested = false;
+    const geographicLayers = {
+      countryBorders: { group: new THREE.Group(), path: '/assets/earth-borders.geojson', state: 'idle' },
+      coastlines: { group: new THREE.Group(), path: '/assets/earth-coastlines.geojson', state: 'idle' },
+    };
+    const geographicMaterials: LineMaterial[] = [];
+    const geographicLines: LineSegments2[] = [];
+    Object.values(geographicLayers).forEach(layer => { layer.group.visible = false; geographic.add(layer.group); });
+    let countries: { data: CountryLabel; element: HTMLSpanElement }[] = [], countriesRequested = false;
+    const textMeasure = document.createElement('canvas').getContext('2d');
+    const labelFont = getComputedStyle(container).fontFamily;
     const geographicController = new AbortController();
     const cityLabels = GLOBE_CITIES.map(city => {
       const element = document.createElement('span');
@@ -255,6 +271,7 @@ export function Globe(props: Props) {
       previousFitDistance = nextFitDistance;
       lineMaterial.resolution.set(width, height);
       pastMaterial.resolution.set(width, height);
+      geographicMaterials.forEach(material => material.resolution.set(width, height));
     };
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container); resize();
@@ -304,6 +321,9 @@ export function Globe(props: Props) {
         renderer.setPixelRatio(earthPixelRatio(lastQuality, window.devicePixelRatio)); resize();
       }
       grid.visible = current.preferences.grid;
+      const layers = mapLayers(current.preferences);
+      earthMaterial.uniforms.mapContrast.value = mapContrast(current.preferences.mapContrast);
+      container.dataset.mapContrast = String(earthMaterial.uniforms.mapContrast.value);
       earthMaterial.uniforms.lighting.value = current.preferences.lighting ? 1 : 0;
       const nightGround = nightGroundParameters(current.preferences.nightGroundClarity);
       earthMaterial.uniforms.nightGroundAmbient.value = nightGround.ambient;
@@ -330,19 +350,60 @@ export function Globe(props: Props) {
       }
       earthMaterial.uniforms.relief.value = reliefEnabled && normalMap ? 0.35 : 0;
       container.dataset.terrainEnabled = String(Boolean(earthMaterial.uniforms.relief.value));
-      geographic.visible = Boolean(current.preferences.geography);
-      if (geographic.visible && !geographyRequested) {
-        geographyRequested = true;
-        Promise.all(['/assets/earth-borders.geojson', '/assets/earth-coastlines.geojson'].map(async (url, index) => {
-          const response = await fetch(url, { signal: geographicController.signal });
-          if (!response.ok) throw new Error('Geographic layer unavailable');
-          const vertices = geographicSegments(await response.json());
+      for (const [key, layer] of Object.entries(geographicLayers)) {
+        const enabled = layers[key as keyof typeof geographicLayers];
+        layer.group.visible = enabled;
+        if (enabled && layer.state === 'idle') {
+          layer.state = 'loading';
+          fetch(layer.path, { signal: geographicController.signal }).then(response => {
+            if (!response.ok) throw new Error('Geographic layer unavailable');
+            return response.json();
+          }).then(data => {
+            if (disposed) return;
+            const vertices = geographicSegments(data, 1.0018);
+            if (!vertices.length) throw new Error('Empty geographic layer');
+            const colors = key === 'countryBorders' ? ['#080c12', '#f1dfb3'] : ['#080c12', '#c0dfeb'];
+            const materials = colors.map((color, index) => {
+              const material = new LineMaterial({ color, linewidth: index ? (key === 'countryBorders' ? 1.25 : 1) : 3,
+                transparent: true, opacity: index ? 0.88 : 0.65, depthWrite: false });
+              material.resolution.set(container.clientWidth, container.clientHeight); geographicMaterials.push(material);
+              return material;
+            });
+            for (const positions of geographicChunks(vertices)) {
+              const geometry = new LineSegmentsGeometry().setPositions(positions);
+              materials.forEach((material, index) => {
+                const lines = new LineSegments2(geometry, material);
+                lines.renderOrder = index ? 6 : 5; layer.group.add(lines); geographicLines.push(lines);
+              });
+            }
+            layer.state = 'loaded';
+          }).catch(() => { if (!disposed) layer.state = 'unavailable'; });
+        }
+        container.dataset[key === 'countryBorders' ? 'countryBordersVisible' : 'coastlinesVisible'] = String(enabled && layer.state === 'loaded');
+      }
+      const geographicView = camera.position.clone().normalize();
+      for (const line of geographicLines) {
+        const sphere = line.geometry.boundingSphere;
+        line.visible = !sphere || sphere.center.dot(geographicView) + sphere.radius > 1 / camera.position.length();
+      }
+      const activeGeography = Object.entries(geographicLayers).filter(([key]) => layers[key as keyof typeof geographicLayers]);
+      container.dataset.geographyLoaded = activeGeography.some(([, layer]) => layer.state === 'unavailable') ? 'unavailable' :
+        activeGeography.length && activeGeography.every(([, layer]) => layer.state === 'loaded') ? 'true' : 'false';
+      if (layers.countryNames && !countriesRequested) {
+        countriesRequested = true;
+        fetch('/assets/earth-countries.json', { signal: geographicController.signal }).then(response => {
+          if (!response.ok) throw new Error('Country labels unavailable');
+          return response.json();
+        }).then(parseCountryLabels).then(labels => {
           if (disposed) return;
-          const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-          geographic.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: index ? '#c3dce0' : '#d0bc91',
-            transparent: true, opacity: index ? 0.34 : 0.26, depthWrite: false })));
-        })).then(() => { if (!disposed) container.dataset.geographyLoaded = 'true'; })
-          .catch(() => { if (!disposed) container.dataset.geographyLoaded = 'unavailable'; });
+          countries = labels.map(data => {
+            const element = document.createElement('span'); element.className = 'globe-country-label';
+            element.textContent = data.name; element.hidden = true; element.dataset.countryId = data.id;
+            element.setAttribute('aria-hidden', 'true'); container.appendChild(element);
+            return { data, element };
+          });
+          container.dataset.countryLabelsLoaded = 'true';
+        }).catch(() => { if (!disposed) container.dataset.countryLabelsLoaded = 'unavailable'; });
       }
       const snapshot = current.snapshot;
       if (snapshot !== previousSnapshot || current.satellites !== previousSatellites || current.groupColors !== previousColors) {
@@ -497,10 +558,32 @@ export function Globe(props: Props) {
         const rect = label.current.getBoundingClientRect(), bounds = container.getBoundingClientRect();
         occupied.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
       }
+      const bounds = container.getBoundingClientRect();
+      for (const element of container.parentElement?.querySelectorAll('.scene-header, .scene-corner, .scene-toolbar, .scene-legend, .mobile-object-summary, .map-attribution') || []) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && rect.height) occupied.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
+      }
+      const countryBoxes = layers.countryNames ? countryPlacements(countries.map(country => country.data), camera,
+        container.clientWidth, container.clientHeight, occupied, (name, size) => {
+          if (!textMeasure) return name.length * size * 0.65;
+          textMeasure.font = `600 ${size}px ${labelFont}`; return textMeasure.measureText(name).width;
+        }) : [];
+      const placements = new Map(countryBoxes.map(box => [box.id, box]));
+      for (const country of countries) {
+        const box = placements.get(country.data.id);
+        if (country.element.hidden !== !box) country.element.hidden = !box;
+        if (box) {
+          const fontSize = `${box.fontSize}px`, transform = `translate(${box.x}px,${box.y}px)`;
+          if (country.element.style.fontSize !== fontSize) country.element.style.fontSize = fontSize;
+          if (country.element.style.transform !== transform) country.element.style.transform = transform;
+        }
+      }
+      occupied.push(...countryBoxes);
+      container.dataset.countryLabelCount = String(countryBoxes.length);
       let cityCount = 0;
       for (const city of cityLabels) {
         city.element.hidden = true;
-        if (!geographic.visible || camera.position.length() > 2.8 || cityCount >= 6 || earthOccludes(city.position, camera.position)) continue;
+        if (!layers.cityNames || camera.position.length() > 2.8 || cityCount >= 6 || earthOccludes(city.position, camera.position)) continue;
         const screen = city.position.clone().project(camera);
         const x = (screen.x + 1) * container.clientWidth / 2, y = (1 - screen.y) * container.clientHeight / 2;
         const width = city.element.textContent!.length * 7 + 14, height = 20;
@@ -584,7 +667,7 @@ export function Globe(props: Props) {
       disposed = true; renderer.setAnimationLoop(null); resizeObserver.disconnect();
       controls.removeEventListener('start', cancelFocus); controls.dispose(); geographicController.abort(); mapController.abort();
       offlineMaps?.dispose();
-      cityLabels.forEach(city => city.element.remove());
+      cityLabels.forEach(city => city.element.remove()); countries.forEach(country => country.element.remove());
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
       scene.traverse(object => {

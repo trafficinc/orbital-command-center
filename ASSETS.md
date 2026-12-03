@@ -2,6 +2,7 @@
 
 | Artifact | Source | Notes |
 | --- | --- | --- |
+| `docs/assets/readme-banner.png` | [NASA / Apollo 17 Blue Marble](https://science.nasa.gov/svs/the-blue-marble-from-apollo-17-101/) | NASA photograph, December 7, 1972; title and banner composition added with the built-in image editor; [prompt](docs/assets/readme-banner.prompt.txt) |
 | `backend/data/stations.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=json | Real OMM GP records; acquisition time in manifest.json |
 | `backend/data/visual.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=json | Real bright-object GP records |
 | `backend/data/gps.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=gps-ops&FORMAT=json | Real operational GPS GP records |
@@ -15,7 +16,7 @@
 | `frontend/public/assets/maps/*-terrain.json` | https://registry.opendata.aws/terrain-tiles/ | Mapzen terrain sampled to display grids; [contributors and terms](frontend/public/assets/maps/ATTRIBUTION.txt) |
 | `frontend/public/assets/earth-night-*.jpg` | https://www.solarsystemscope.com/textures/ | Solar System Scope / INOVE Earth Night Map, CC BY 4.0; resized 4K/2K derivatives |
 | `frontend/public/assets/earth-normal-2k.png` | https://www.solarsystemscope.com/textures/download/2k_earth_normal_map.tif | Solar System Scope / INOVE, CC BY 4.0; TIFF converted to PNG |
-| `frontend/public/assets/earth-borders.geojson` and `earth-coastlines.geojson` | https://github.com/nvkelso/natural-earth-vector/tree/master/geojson | Natural Earth 1:110m boundaries and coastlines, public domain |
+| `frontend/public/assets/earth-borders.geojson`, `earth-coastlines.geojson`, `earth-countries.json` | https://github.com/nvkelso/natural-earth-vector/tree/master/geojson | Natural Earth 1:50m boundaries/coastlines and derived country-label anchors, public domain |
 | `frontend/public/assets/earth-night.png` | https://threejs.org/examples/textures/planets/earth_lights_2048.png | Legacy Three.js examples asset, no longer rendered |
 | `backend/data/de421.bsp` | https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de421.bsp | NASA JPL DE421 ephemeris; solar lighting direction |
 
@@ -29,4 +30,4 @@ and [rendering policies](docs/user-guide.md#display-settings).
 
 The frontend uses Three.js (MIT), React (MIT), and Lucide icons (ISC).
 Skyfield and SGP4 supply orbital calculations; their installed packages contain
-their respective licensing information. No AI-generated imagery is used.
+their respective licensing information. Tracking imagery uses the source datasets above. The README banner uses AI-assisted typography and composition over the NASA photograph.

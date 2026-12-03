@@ -48,7 +48,7 @@ try {
       await region(page, value);
       await page.waitForFunction(value => {
         const stage = document.querySelector('.globe-stage');
-        const targets = { us: [39, -98], canada: [58, -105], europe: [49, 9] };
+        const targets = { us: [39, -98], canada: [60, -102], europe: [50.5, 10] };
         const [x, y, z] = JSON.parse(stage?.dataset.cameraPosition || '[0,0,0]');
         const lat = Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI, lon = Math.atan2(-z, x) * 180 / Math.PI;
         return Math.abs(lat - targets[value][0]) < 0.3 && Math.abs(lon - targets[value][1]) < 0.3 && Number(stage?.dataset.cameraRadius) < 1.3 && Number(stage.dataset.regionalMapTiles) > 0 &&
