@@ -6,7 +6,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 
 await build({ entryPoints: ['frontend/src/globe-visuals.ts'], outfile: 'artifacts/globe-visuals.js',
   bundle: true, platform: 'node', format: 'esm', external: ['three'] });
-const { EARTH_RADIUS, earthVector, surfaceVector, markerStyle, worldUnitsPerPixel,
+const { EARTH_RADIUS, earthVector, surfaceVector, globeDragSpeed, markerStyle, worldUnitsPerPixel,
   earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, geographicChunks, GLOBE_CITIES } = await import('../artifacts/globe-visuals.js');
 const near = (a, b, tolerance = 1e-8) => assert(Math.abs(a - b) < tolerance, `${a} should match ${b}`);
 assert.deepEqual(earthVector([EARTH_RADIUS, 0, 0]).toArray(), [1, 0, -0]);
@@ -18,6 +18,16 @@ assert(markerStyle(2, 10000).opacity < markerStyle(2, 100).opacity, 'Crowded bac
 for (const count of [0, 1000, 10000, 100000]) for (const distance of [1.55, 3, 36]) {
   const style = markerStyle(distance, count);
   assert(style.pixels >= 2 && style.pixels <= 6 && style.opacity > 0.5 && style.opacity <= 1);
+}
+assert.equal(globeDragSpeed(4), 0.6, 'Keep the existing overview drag speed');
+assert(globeDragSpeed(1.18) < globeDragSpeed(4) / 10, 'Regional views need finer control');
+assert(globeDragSpeed(1.06) < globeDragSpeed(1.18), 'Slow further at the closest zoom');
+let lastSpeed = 0;
+for (let radius = 1.06; radius <= 36; radius += 0.01) {
+  const speed = globeDragSpeed(radius);
+  assert(speed > 0 && speed <= 0.6 && speed >= lastSpeed, 'Sensitivity stays bounded and increases smoothly with distance');
+  assert(speed - lastSpeed < 0.015 || lastSpeed === 0, 'No zoom sensitivity jumps');
+  lastSpeed = speed;
 }
 near(worldUnitsPerPixel(6, 40, 1000), 2 * worldUnitsPerPixel(3, 40, 1000));
 const camera = new THREE.Vector3(3, 0, 0);

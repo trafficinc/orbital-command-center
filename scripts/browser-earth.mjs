@@ -63,12 +63,10 @@ async function groundClarity(page, percent) {
   await page.waitForTimeout(150);
 }
 
-async function rotateToLand(page) {
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.345, { steps: 16 });
-  await page.mouse.up();
+async function focusLand(page) {
+  // Choose a known land view without depending on zoom-dependent drag sensitivity.
+  await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();
+  await page.getByLabel('View map region').selectOption('us');
   await page.evaluate(() => { window.earthCameraCheck = { position: '', since: performance.now() }; });
   await page.waitForFunction(() => {
     const check = window.earthCameraCheck;
@@ -191,7 +189,7 @@ try {
     await zoom(page);
     const supported = (await pixels(page)).maxTextureSize;
     await page.waitForSelector(`.globe-stage[data-earth-texture-width="${supported >= 4096 ? 4096 : 2048}"]`);
-    await rotateToLand(page);
+    await focusLand(page);
     await groundClarity(page, 0); const dark = await groundPixels(page);
     await page.screenshot({ path: `artifacts/night-ground-dark-${viewport.width}.png` });
     await groundClarity(page, 100); const enhanced = await groundPixels(page);
@@ -203,7 +201,7 @@ try {
     await page.getByRole('button', { name: 'Pause simulation', exact: true }).click();
     await page.waitForSelector('.globe-stage[data-marker-mode="exact"]'); await zoom(page);
     await page.waitForSelector(`.globe-stage[data-earth-texture-width="${supported >= 4096 ? 4096 : 2048}"]`);
-    await rotateToLand(page);
+    await focusLand(page);
     const dayEnhanced = await groundPixels(page); await groundClarity(page, 0); const dayDark = await groundPixels(page);
     assert(Math.abs(dayEnhanced.mean - dayDark.mean) < 0.5, 'Night ground control leaves daytime rendering unchanged');
     await page.getByRole('button', { name: 'Display settings', exact: true }).filter({ visible: true }).click();

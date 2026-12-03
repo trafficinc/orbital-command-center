@@ -9,6 +9,11 @@ export function surfaceVector(lat: number, lon: number) {
   return new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(phi), -Math.cos(phi) * Math.sin(theta));
 }
 
+// Scale angular motion with height above the surface; retain the overview's familiar speed.
+export function globeDragSpeed(cameraRadius: number) {
+  return THREE.MathUtils.clamp((cameraRadius - 1) * 0.24, 0.012, 0.6);
+}
+
 export function markerStyle(distance: number, count: number) {
   const crowded = Math.min(1, Math.max(0, count - 1000) / 9000);
   return { pixels: THREE.MathUtils.clamp(7 - distance, 3, 5.5) - crowded * 0.7,

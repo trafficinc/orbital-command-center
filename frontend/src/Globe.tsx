@@ -14,7 +14,7 @@ import { OfflineMapLayer, parseMapManifest, parseTerrain } from './offline-maps'
 import { countryPlacements, mapLayers, mapContrast, MAP_CONTRAST_GLSL, parseCountryLabels } from './map-labels';
 import type { CountryLabel } from './map-labels';
 import { nightGroundParameters, NIGHT_GROUND_GLSL } from './night-ground';
-import { EARTH_RADIUS, earthVector as toVector, surfaceVector, markerStyle, worldUnitsPerPixel,
+import { EARTH_RADIUS, earthVector as toVector, surfaceVector, globeDragSpeed, markerStyle, worldUnitsPerPixel,
   earthOccludes, footprintRing, observerHorizonRing, splitOrbit, updateOrbitGeometry, geographicSegments, geographicChunks, GLOBE_CITIES } from './globe-visuals';
 
 type Props = {
@@ -62,7 +62,7 @@ export function Globe(props: Props) {
     controls.enablePan = false;
     controls.minDistance = 1.06;
     controls.maxDistance = 36;
-    controls.rotateSpeed = 0.6;
+    controls.rotateSpeed = globeDragSpeed(camera.position.length());
     controls.zoomSpeed = 0.65;
     controls.zoomToCursor = true;
     controls.maxTargetRadius = 0.4;
@@ -276,7 +276,10 @@ export function Globe(props: Props) {
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container); resize();
 
-    const onDown = (event: PointerEvent) => { down = { x: event.clientX, y: event.clientY }; focusTarget = null; };
+    const onDown = (event: PointerEvent) => {
+      down = { x: event.clientX, y: event.clientY }; focusTarget = null;
+      controls.rotateSpeed = globeDragSpeed(camera.position.length());
+    };
     const onUp = (event: PointerEvent) => {
       if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
       const rect = renderer.domElement.getBoundingClientRect();
@@ -611,6 +614,7 @@ export function Globe(props: Props) {
         camera.position.lerp(focusTarget, Math.min(1, delta * 4));
         if (camera.position.distanceTo(focusTarget) < 0.002) focusTarget = null;
       }
+      controls.rotateSpeed = globeDragSpeed(camera.position.length());
       controls.update(delta);
       if (camera.position.length() < 1.06) { camera.position.setLength(1.06); controls.update(0); }
       container.dataset.cameraRadius = camera.position.length().toFixed(4);

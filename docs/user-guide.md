@@ -133,7 +133,8 @@ They omit flattening, refraction, terrain, brightness, and weather and do not es
 sensor/radio coverage. Forecasts use the backend WGS84 calculations.
 
 Past track segments are dimmed; arrows show increasing sample time. Shadow segments
-have separate colors. Scroll zoom follows the cursor; gestures cancel camera moves.
+have separate colors. Scroll zoom follows the cursor; dragging slows as you zoom
+closer. Gestures cancel automatic camera moves.
 Mobile catalog and inspector panels collapse behind their controls.
 
 Watchlist, observer, filters, timezone, and display settings persist in browser local

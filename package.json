@@ -20,6 +20,7 @@
     "test:startup": "node scripts/test-startup.mjs",
     "test:earth": "node scripts/test-earth.mjs",
     "test:browser:earth": "node scripts/browser-earth.mjs",
+    "test:browser:drag": "node scripts/browser-drag.mjs",
     "test:visuals": "node scripts/test-visuals.mjs",
     "test:recovery": "node scripts/test-recovery.mjs",
     "test:browser:recovery": "node scripts/browser-recovery.mjs",
