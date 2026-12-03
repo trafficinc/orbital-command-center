@@ -26,6 +26,12 @@ previous/next arrows navigate 200-record pages.
 | Displayed | Successfully sampled matching objects with valid time coverage |
 | + Selected object | Pinned selection outside the filtered budget |
 
+Distant views group crowded satellite markers into numbered circles. Select a group
+to inspect its members or zoom toward it; closer views show individual markers.
+Grouping uses screen position, not physical proximity. The selected satellite stays
+separate. Disable Group distant satellites in Display settings to show all markers.
+Catalog counts still describe sampled satellites rather than the number of badges.
+
 Globe limit ranges from 100 to 10,000, default 2,000. Catalog pages and globe
 budget are independent. Reduce the budget or playback speed if sampling cannot
 keep up. A higher budget increases propagation and rendering work.
@@ -103,7 +109,8 @@ Terrain shading enables local elevation geometry where available; elsewhere the
 normal map supplies visual relief. Neither models forecast terrain obstructions.
 Country borders, Country names, Coastlines, and City names have independent toggles
 in Display settings. Names adapt to zoom, hide behind Earth, and avoid each other
-and the controls. Map contrast (default 50%) adjusts land/water contrast and color;
+and the controls. Country names use spaced text with a halo; city names are smaller.
+Borders fade at globe scale and gain emphasis when zoomed in. Map contrast (default 50%) adjusts land/water contrast and color;
 0% restores the source colors. Settings persist locally. Saved combined geography
 settings retain their borders, coasts, and cities. Geographic layers use bundled
 Natural Earth data; missing files leave tracking and other layers available. Imagery

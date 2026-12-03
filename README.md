@@ -1,8 +1,9 @@
 ![Orbital Command Center — Earth photographed by Apollo 17](docs/assets/readme-banner.png)
 
-Track Earth-orbiting satellites on a Three.js globe, inspect orbital telemetry,
-replay time, and forecast passes over a location. Python, Skyfield/SGP4, bundled
+Fun little project I started to track/view Earth-orbiting satellites, built on a Three.js globe, inspect orbital telemetry, featuring replay time, and forecast passes over a location because SPACE IS FUN. Python, Skyfield/SGP4, bundled
 orbital data, and a local solar ephemeris power the core without AI credentials.
+
+![Application demo: globe playback, regional map detail, and pass forecasts](docs/assets/application-demo.gif)
 
 ## Quick start
 

@@ -3,6 +3,7 @@
 | Artifact | Source | Notes |
 | --- | --- | --- |
 | `docs/assets/readme-banner.png` | [NASA / Apollo 17 Blue Marble](https://science.nasa.gov/svs/the-blue-marble-from-apollo-17-101/) | NASA photograph, December 7, 1972; title and banner composition added with the built-in image editor; [prompt](docs/assets/readme-banner.prompt.txt) |
+| `docs/assets/application-demo.gif` | Local browser recording of Orbital Command Center | Actual playback, globe navigation, regional imagery, and pass forecasts using bundled data; underlying asset credits are listed below |
 | `backend/data/stations.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=json | Real OMM GP records; acquisition time in manifest.json |
 | `backend/data/visual.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=json | Real bright-object GP records |
 | `backend/data/gps.json` | https://celestrak.org/NORAD/elements/gp.php?GROUP=gps-ops&FORMAT=json | Real operational GPS GP records |

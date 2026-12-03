@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
@@ -11,7 +11,10 @@ import type { ExactReading, Observer, Preferences, Satellite, Snapshot, Track } 
 import { exactAtClock, sampleBracket, samplePosition, sampleSun, snapshotCovers } from './orbital-math';
 import { configureEarthTexture, EarthDetailTextures, earthPixelRatio } from './earth-textures';
 import { OfflineMapLayer, parseMapManifest, parseTerrain } from './offline-maps';
-import { countryPlacements, mapLayers, mapContrast, MAP_CONTRAST_GLSL, parseCountryLabels } from './map-labels';
+import { SatelliteClusterPanel } from './SatelliteClusterPanel';
+import { clusterCellSize, satelliteClusters } from './satellite-clusters';
+import type { SatelliteCluster } from './satellite-clusters';
+import { borderAppearance, countryPlacements, mapLayers, mapContrast, MAP_CONTRAST_GLSL, parseCountryLabels } from './map-labels';
 import type { CountryLabel } from './map-labels';
 import { nightGroundParameters, NIGHT_GROUND_GLSL } from './night-ground';
 import { EARTH_RADIUS, earthVector as toVector, surfaceVector, globeDragSpeed, markerStyle, worldUnitsPerPixel,
@@ -36,6 +39,17 @@ export function Globe(props: Props) {
   const [error, setError] = useState('');
   const [assetsLoaded, setAssetsLoaded] = useState(false);
   const [mapStatus, setMapStatus] = useState('');
+  const satellitesById = useMemo(() => new Map(props.satellites.map(satellite => [satellite.satellite_id, satellite])), [props.satellites]);
+  const [clusterChoice, setClusterChoice] = useState<{ ids: string[]; target: THREE.Vector3 } | null>(null);
+  const choiceRef = useRef(clusterChoice); choiceRef.current = clusterChoice;
+  const groupOrigin = useRef<HTMLButtonElement | null>(null);
+  const zoomGroup = useRef<() => void>(() => {});
+  const clusterHint = useRef<HTMLDivElement>(null);
+  useEffect(() => { setClusterChoice(null); }, [props.revision, props.satellites]);
+  const closeGroup = () => {
+    setClusterChoice(null);
+    if (groupOrigin.current?.isConnected) groupOrigin.current.focus(); else host.current?.querySelector('canvas')?.focus();
+  };
 
   useEffect(() => {
     if (!host.current) return;
@@ -50,6 +64,7 @@ export function Globe(props: Props) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.setAttribute('aria-label', 'Interactive Earth and satellite orbits');
     renderer.domElement.setAttribute('role', 'img');
+    renderer.domElement.tabIndex = 0;
     renderer.domElement.dataset.testid = 'globe-canvas';
     container.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
@@ -190,10 +205,10 @@ export function Globe(props: Props) {
       transparent: true, depthWrite: false,
       vertexColors: true,
       vertexShader: `attribute vec3 nextPosition; attribute float sampleStartSeconds;
-        attribute float sampleEndSeconds; attribute float objectIndex;
+        attribute float sampleEndSeconds; attribute float objectIndex; attribute float clustered;
         uniform float simulationSeconds; uniform float pointSize; uniform float selectedIndex;
         varying vec3 vColor; varying float vSelected;
-        void main(){vColor=color;gl_PointSize=pointSize;vSelected=abs(objectIndex-selectedIndex)<0.5?1.0:0.0;
+        void main(){vColor=color;gl_PointSize=pointSize;vSelected=max(abs(objectIndex-selectedIndex)<0.5?1.0:0.0,clustered);
           float fraction=clamp((simulationSeconds-sampleStartSeconds)/(sampleEndSeconds-sampleStartSeconds),0.0,1.0);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(mix(position,nextPosition,fraction),1.0);}`,
       fragmentShader: `varying vec3 vColor; varying float vSelected; uniform float opacity;
@@ -243,6 +258,13 @@ export function Globe(props: Props) {
     let down = { x: 0, y: 0 };
     let focusTarget: THREE.Vector3 | null = null;
     let activePoints: Snapshot['objects'] = [];
+    const clusterButtons = new Map<string, { element: HTMLButtonElement; cluster: SatelliteCluster }>();
+    let lastClusterUpdate = 0, lastClusterSnapshot: Snapshot | null = null, lastClusterSelection = '', lastClusterMode = false;
+    zoomGroup.current = () => {
+      const choice = choiceRef.current;
+      if (choice) focusTarget = choice.target.clone().normalize().multiplyScalar(
+        Math.max(2.3, camera.position.length() * 0.7, choice.target.length() * 1.12));
+    };
     let sampleIndices: number[] = [];
     let selectedIndex = -1, previousSelection = '';
     let previousSnapshot: Snapshot | null = null;
@@ -294,7 +316,9 @@ export function Globe(props: Props) {
       const snapshot = latest.current.snapshot;
       if (!snapshot || !snapshotCovers(snapshot, latest.current.clock.current, latest.current.revision)) return;
       let closest: string | null = null, closestPixels = 12;
-      for (const object of activePoints) {
+      for (let objectIndex = 0; objectIndex < activePoints.length; objectIndex++) {
+        if ((pointGeometry.getAttribute('clustered')?.getX(objectIndex) ?? 0) > 0) continue;
+        const object = activePoints[objectIndex];
         const xyz = !latest.current.playing && object.satellite_id === latest.current.selected &&
           exactAtClock(latest.current.reading, latest.current.clock.current, latest.current.selected, latest.current.revision)
           ? latest.current.reading!.ecef_km : samplePosition(object, snapshot, latest.current.clock.current);
@@ -369,7 +393,9 @@ export function Globe(props: Props) {
             const materials = colors.map((color, index) => {
               const material = new LineMaterial({ color, linewidth: index ? (key === 'countryBorders' ? 1.25 : 1) : 3,
                 transparent: true, opacity: index ? 0.88 : 0.65, depthWrite: false });
-              material.resolution.set(container.clientWidth, container.clientHeight); geographicMaterials.push(material);
+              material.resolution.set(container.clientWidth, container.clientHeight);
+              material.userData.geographicKind = key; material.userData.outline = index === 0;
+              geographicMaterials.push(material);
               return material;
             });
             for (const positions of geographicChunks(vertices)) {
@@ -384,6 +410,14 @@ export function Globe(props: Props) {
         }
         container.dataset[key === 'countryBorders' ? 'countryBordersVisible' : 'coastlinesVisible'] = String(enabled && layer.state === 'loaded');
       }
+      for (const material of geographicMaterials) {
+        const appearance = borderAppearance(camera.position.length(), material.userData.geographicKind === 'coastlines');
+        material.linewidth = material.userData.outline ? appearance.outlineWidth : appearance.width;
+        material.opacity = material.userData.outline ? appearance.outlineOpacity : appearance.opacity;
+      }
+      const borderStyle = borderAppearance(camera.position.length());
+      container.dataset.borderOpacity = borderStyle.opacity.toFixed(3);
+      container.dataset.borderWidth = borderStyle.width.toFixed(3);
       const geographicView = camera.position.clone().normalize();
       for (const line of geographicLines) {
         const sphere = line.geometry.boundingSphere;
@@ -401,7 +435,7 @@ export function Globe(props: Props) {
           if (disposed) return;
           countries = labels.map(data => {
             const element = document.createElement('span'); element.className = 'globe-country-label';
-            element.textContent = data.name; element.hidden = true; element.dataset.countryId = data.id;
+            element.textContent = data.name.toLocaleUpperCase('en'); element.hidden = true; element.dataset.countryId = data.id;
             element.setAttribute('aria-hidden', 'true'); container.appendChild(element);
             return { data, element };
           });
@@ -412,7 +446,7 @@ export function Globe(props: Props) {
       if (snapshot !== previousSnapshot || current.satellites !== previousSatellites || current.groupColors !== previousColors) {
         previousSnapshot = snapshot; previousSatellites = current.satellites;
         previousColors = current.groupColors;
-        previousSelection = '';
+        previousSelection = ''; lastClusterUpdate = -Infinity;
         // Catalog/snapshot rebuilds replace attributes, so release their old GPU buffers.
         pointGeometry.dispose();
         const visible = new Map(current.satellites.map(sat => [sat.satellite_id, sat]));
@@ -438,6 +472,7 @@ export function Globe(props: Props) {
         pointGeometry.setAttribute('sampleStartSeconds', new THREE.BufferAttribute(starts, 1).setUsage(THREE.DynamicDrawUsage));
         pointGeometry.setAttribute('sampleEndSeconds', new THREE.BufferAttribute(ends, 1).setUsage(THREE.DynamicDrawUsage));
         pointGeometry.setAttribute('objectIndex', new THREE.BufferAttribute(indices, 1));
+        pointGeometry.setAttribute('clustered', new THREE.BufferAttribute(new Float32Array(activePoints.length), 1).setUsage(THREE.DynamicDrawUsage));
         pointGeometry.setDrawRange(0, activePoints.length);
       }
       const valid = snapshotCovers(snapshot, now, current.revision);
@@ -562,14 +597,15 @@ export function Globe(props: Props) {
         occupied.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
       }
       const bounds = container.getBoundingClientRect();
-      for (const element of container.parentElement?.querySelectorAll('.scene-header, .scene-corner, .scene-toolbar, .scene-legend, .mobile-object-summary, .map-attribution') || []) {
+      for (const element of container.parentElement?.querySelectorAll('.scene-header, .scene-corner, .scene-toolbar, .scene-legend, .mobile-object-summary, .map-attribution, .satellite-cluster-panel, .cluster-hint:not([hidden])') || []) {
         const rect = element.getBoundingClientRect();
         if (rect.width && rect.height) occupied.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
       }
+      for (const { element, cluster } of clusterButtons.values()) if (!element.hidden) occupied.push(cluster);
       const countryBoxes = layers.countryNames ? countryPlacements(countries.map(country => country.data), camera,
         container.clientWidth, container.clientHeight, occupied, (name, size) => {
           if (!textMeasure) return name.length * size * 0.65;
-          textMeasure.font = `600 ${size}px ${labelFont}`; return textMeasure.measureText(name).width;
+          textMeasure.font = `500 ${size}px ${labelFont}`; return textMeasure.measureText(name).width;
         }) : [];
       const placements = new Map(countryBoxes.map(box => [box.id, box]));
       for (const country of countries) {
@@ -620,6 +656,75 @@ export function Globe(props: Props) {
       container.dataset.cameraRadius = camera.position.length().toFixed(4);
       container.dataset.cameraPosition = JSON.stringify(camera.position.toArray());
       container.dataset.cameraTarget = JSON.stringify(controls.target.toArray());
+      const grouping = valid && current.preferences.satelliteClustering !== false &&
+        clusterCellSize(camera.position.length(), container.clientWidth, container.clientHeight) > 0;
+      if ((grouping && real - lastClusterUpdate >= 100) || snapshot !== lastClusterSnapshot || current.selected !== lastClusterSelection || grouping !== lastClusterMode) {
+        lastClusterUpdate = real; lastClusterSnapshot = snapshot; lastClusterSelection = current.selected; lastClusterMode = grouping;
+        const mask = pointGeometry.getAttribute('clustered') as THREE.BufferAttribute | undefined;
+        const inputs: { index: number; position: THREE.Vector3 }[] = [];
+        if (grouping && mask) {
+          const first = pointGeometry.getAttribute('position'), next = pointGeometry.getAttribute('nextPosition');
+          const starts = pointGeometry.getAttribute('sampleStartSeconds'), ends = pointGeometry.getAttribute('sampleEndSeconds');
+          for (let index = 0; index < activePoints.length; index++) {
+            const fraction = THREE.MathUtils.clamp((elapsed - starts.getX(index)) / (ends.getX(index) - starts.getX(index)), 0, 1);
+            inputs.push({ index, position: new THREE.Vector3().fromBufferAttribute(first, index)
+              .lerp(new THREE.Vector3().fromBufferAttribute(next, index), fraction) });
+          }
+        }
+        const blockers: { x: number; y: number; width: number; height: number }[] = [];
+        const bounds = container.getBoundingClientRect();
+        for (const element of container.parentElement?.querySelectorAll('.scene-header, .scene-corner, .scene-toolbar, .scene-legend, .mobile-object-summary, .map-attribution') || []) {
+          const rect = element.getBoundingClientRect();
+          if (rect.width && rect.height) blockers.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
+        }
+        if (selectedPosition && !earthOccludes(toVector(selectedPosition), camera.position)) {
+          const screen = toVector(selectedPosition).project(camera);
+          blockers.push({ x: (screen.x + 1) * container.clientWidth / 2 - 16,
+            y: (1 - screen.y) * container.clientHeight / 2 - 16, width: 32, height: 32 });
+        }
+        if (label.current?.style.opacity === '1') {
+          const rect = label.current.getBoundingClientRect();
+          blockers.push({ x: rect.left - bounds.left, y: rect.top - bounds.top, width: rect.width, height: rect.height });
+        }
+        const groups = grouping ? satelliteClusters(inputs, camera, container.clientWidth, container.clientHeight, selectedIndex, blockers) : [];
+        const clustered = new Set(groups.flatMap(group => group.indices));
+        if (mask) {
+          let changed = false;
+          for (let index = 0; index < activePoints.length; index++) {
+            const value = clustered.has(index) ? 1 : 0;
+            if (mask.getX(index) !== value) { mask.setX(index, value); changed = true; }
+          }
+          if (changed) mask.needsUpdate = true;
+        }
+        const keys = new Set(groups.map(group => group.key));
+        for (const [key, item] of clusterButtons) if (!keys.has(key)) { item.element.remove(); clusterButtons.delete(key); }
+        for (const cluster of groups) {
+          let item = clusterButtons.get(cluster.key);
+          if (!item) {
+            const element = document.createElement('button'); element.type = 'button'; element.className = 'satellite-cluster';
+            item = { element, cluster }; const row = item;
+            element.onclick = () => {
+              const current = latest.current;
+              if (current.snapshot !== previousSnapshot || !snapshotCovers(current.snapshot, current.clock.current, current.revision)) return;
+              groupOrigin.current = element;
+              setClusterChoice({ ids: row.cluster.indices.map(index => activePoints[index].satellite_id), target: row.cluster.target.clone() });
+            };
+            clusterButtons.set(cluster.key, item); container.appendChild(element);
+          }
+          item.cluster = cluster;
+          item.element.textContent = cluster.indices.length.toLocaleString();
+          item.element.setAttribute('aria-label', `${cluster.indices.length} satellites, open group`);
+          item.element.title = `${cluster.indices.length} satellites grouped on screen. Select to explore.`;
+          item.element.style.transform = `translate(${cluster.x}px,${cluster.y}px)`;
+          item.element.style.width = `${cluster.width}px`; item.element.style.height = `${cluster.height}px`;
+        }
+        container.dataset.satelliteClusters = String(groups.length);
+        container.dataset.clusteredSatellites = String(clustered.size);
+        if (clusterHint.current) {
+          clusterHint.current.hidden = groups.length === 0;
+          clusterHint.current.textContent = `${groups.length} groups · select to explore`;
+        }
+      }
       if (baseReady) earthDetails.update(current.preferences.quality, camera.position.length());
       const mapEnabled = current.preferences.offlineDetail !== false;
       if (baseReady && mapEnabled && !mapManifestRequested) {
@@ -671,6 +776,7 @@ export function Globe(props: Props) {
       disposed = true; renderer.setAnimationLoop(null); resizeObserver.disconnect();
       controls.removeEventListener('start', cancelFocus); controls.dispose(); geographicController.abort(); mapController.abort();
       offlineMaps?.dispose();
+      clusterButtons.forEach(item => item.element.remove()); zoomGroup.current = () => {};
       cityLabels.forEach(city => city.element.remove()); countries.forEach(country => country.element.remove());
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
@@ -695,6 +801,10 @@ export function Globe(props: Props) {
       <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/" target="_blank" rel="noreferrer" title="NASA Blue Marble, June 2004 composite">NASA imagery</a>
       <a href="/assets/maps/ATTRIBUTION.txt" target="_blank" rel="noreferrer">Terrain credits</a>
     </div>
+    <div ref={clusterHint} className="cluster-hint" hidden />
+    {clusterChoice && <SatelliteClusterPanel key={clusterChoice.ids.join(':')} satellites={clusterChoice.ids.flatMap(id => {
+      const satellite = satellitesById.get(id); return satellite ? [satellite] : [];
+    })} onSelect={id => { props.onSelect(id); setClusterChoice(null); }} onZoom={() => { zoomGroup.current(); setClusterChoice(null); }} onClose={closeGroup} />}
     {error && <div className="canvas-error" role="alert">{error}</div>}
   </div>;
 }

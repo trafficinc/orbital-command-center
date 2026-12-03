@@ -115,6 +115,7 @@ npm run test:browser:earth
 npm run test:browser:drag
 npm run test:browser:maps
 npm run test:browser:map-labels
+npm run test:browser:visual-polish
 npm run test:browser:recovery
 npm run test:browser:catalog
 ```

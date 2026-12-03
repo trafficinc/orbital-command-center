@@ -30,6 +30,8 @@
     "data:update": "node scripts/data-update.mjs",
     "test:maps": "node scripts/test-maps.mjs",
     "test:map-labels": "node scripts/test-map-labels.mjs",
+    "test:satellite-clusters": "node scripts/test-satellite-clusters.mjs",
+    "test:browser:visual-polish": "node scripts/browser-visual-polish.mjs",
     "test:browser:map-labels": "node scripts/browser-map-labels.mjs",
     "test:browser:maps": "node scripts/browser-maps.mjs"
   },

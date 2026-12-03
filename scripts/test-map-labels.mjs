@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 await build({ entryPoints: { 'map-labels': 'frontend/src/map-labels.ts', 'map-settings': 'frontend/src/MapSettings.tsx' },
   outdir: 'artifacts', bundle: true, platform: 'node', format: 'esm', jsx: 'automatic', external: ['three', 'react', 'react/jsx-runtime', 'lucide-react'] });
-const { parseCountryLabels, countryPlacements, boxesOverlap, mapLayers, mapContrast, DEFAULT_MAP_CONTRAST } = await import('../artifacts/map-labels.js');
+const { parseCountryLabels, countryPlacements, boxesOverlap, mapLayers, mapContrast, DEFAULT_MAP_CONTRAST, borderAppearance } = await import('../artifacts/map-labels.js');
 const { MapSettings } = await import('../artifacts/map-settings.js');
 const raw = JSON.parse(await readFile('frontend/public/assets/earth-countries.json', 'utf8'));
 const labels = parseCountryLabels(raw);
@@ -22,6 +22,13 @@ assert.deepEqual(mapLayers({ geography: true, countryBorders: false, countryName
   { countryBorders: false, coastlines: true, cityNames: true, countryNames: true });
 for (const value of [undefined, null, NaN, Infinity, '0.8']) assert.equal(mapContrast(value), DEFAULT_MAP_CONTRAST);
 assert.equal(mapContrast(-1), 0); assert.equal(mapContrast(2), 1);
+const distant = borderAppearance(6), regional = borderAppearance(1.18);
+assert(regional.opacity > distant.opacity && regional.width > distant.width, 'Borders become stronger when zoomed in');
+for (let distance = 1.06; distance < 36; distance += 0.1) {
+  const style = borderAppearance(distance);
+  assert(style.opacity >= 0.3 && style.opacity <= 0.88 && style.width >= 0.75 && style.width <= 1.4);
+}
+
 function cameraAt(lat, lon, radius) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 150), phi = lat * Math.PI / 180, theta = lon * Math.PI / 180;
   camera.position.set(Math.cos(phi) * Math.cos(theta), Math.sin(phi), -Math.cos(phi) * Math.sin(theta)).multiplyScalar(radius);

@@ -54,9 +54,10 @@ export function countryPlacements(labels: CountryLabel[], camera: THREE.Perspect
   const candidates = labels.filter(label => label.min_zoom <= zoom).map(label => {
     const position = surfaceVector(label.lat, label.lon), facing = position.dot(direction);
     const screen = position.clone().multiplyScalar(1.002).project(camera);
-    const fontSize = width < 600 ? 11 : label.rank <= 2 ? 14 : 12;
+    const fontSize = width < 600 ? 12 : label.rank <= 2 ? 15 : 13;
+    const text = label.name.toLocaleUpperCase('en');
     const box = { x: (screen.x + 1) * width / 2, y: (1 - screen.y) * height / 2,
-      width: Math.ceil(measure(label.name, fontSize)) + 18, height: fontSize + 10 };
+      width: Math.ceil(measure(text, fontSize) + Math.max(0, text.length - 1) * fontSize * 0.06) + 12, height: fontSize + 6 };
     box.x -= box.width / 2; box.y -= box.height / 2;
     return { label, facing, screen, fontSize, box };
   }).filter(item => item.facing > 1 / distance + 0.025 && item.screen.z >= -1 && item.screen.z <= 1 &&
@@ -69,4 +70,10 @@ export function countryPlacements(labels: CountryLabel[], camera: THREE.Perspect
     if (placements.length >= (width < 600 ? 10 : 24)) break;
   }
   return placements;
+}
+
+export function borderAppearance(cameraRadius: number, coastline = false) {
+  const detail = 1 - THREE.MathUtils.smoothstep(cameraRadius, 1.6, 4.3);
+  return { width: (coastline ? 0.65 : 0.75) + detail * (coastline ? 0.4 : 0.65),
+    opacity: 0.3 + detail * 0.58, outlineWidth: 1.9 + detail * 1.2, outlineOpacity: 0.2 + detail * 0.45 };
 }
